@@ -33,7 +33,8 @@ class Settings(BaseSettings):
     claude_model: str = "claude-opus-5-5"
 
     # --- Unipile (LinkedIn) ---------------------------------------------
-    # Your Unipile DSN, e.g. "api8.unipile.com:13851" (shown in the Unipile dashboard)
+    # The API address shown in your Unipile dashboard, e.g. "https://api.unipile.com/v2/"
+    # (older accounts show a DSN like "api8.unipile.com:13851" - both work)
     unipile_dsn: str = ""
     unipile_api_key: str = ""
 

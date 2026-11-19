@@ -75,10 +75,17 @@ def social_id_from_url(post_url: str) -> str | None:
 class UnipileClient:
     def __init__(self, dsn: str | None = None, api_key: str | None = None):
         s = get_settings()
-        self.dsn = (dsn or s.unipile_dsn).replace("https://", "").rstrip("/")
+        raw = (dsn or s.unipile_dsn).strip().rstrip("/")
         self.api_key = api_key or s.unipile_api_key
         self.dry_run = s.dry_run
-        self.base = f"https://{self.dsn}/api/v1"
+        if raw.startswith("http"):
+            # Full API address from the dashboard, e.g. https://api.unipile.com/v2
+            self.base = raw
+            self.dsn = raw.split("://", 1)[1].split("/", 1)[0]
+        else:
+            # Older accounts: DSN like api8.unipile.com:13851
+            self.dsn = raw
+            self.base = f"https://{raw}/api/v1"
 
     @property
     def configured(self) -> bool:

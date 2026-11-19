@@ -10,6 +10,7 @@
     python -m closer.cli run find_leads 1          # run a job now
     python -m closer.cli stats 1
     python -m closer.cli show 1                    # see a client's settings (secrets hidden)
+    python -m closer.cli linkedin-test             # check the Unipile address + API key work
     python -m closer.cli linkedin-link 1 --direct  # secure Unipile login link (works before deploying)
     python -m closer.cli linkedin-sync 1           # after the client connected: find + save their account
     python -m closer.cli buyer-list 1              # build the Day-1 Buyer List (300 leads) now
@@ -43,6 +44,7 @@ def main(argv=None):
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
     sub.add_parser("guarantee")
+    sub.add_parser("linkedin-test")
     for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
     ll = sub.add_parser("linkedin-link")
@@ -179,6 +181,21 @@ def main(argv=None):
             print(f"Send this personal link to {name} (it opens a secure LinkedIn login, the account is saved")
             print("automatically when they finish):\n")
             print(f"  {base}/connect/{token}")
+    elif args.cmd == "linkedin-test":
+        li = Engine().li
+        if not li.configured:
+            print("Add UNIPILE_DSN (the API address) and UNIPILE_API_KEY to .env first.")
+            return 1
+        print("Unipile API address:", li.base)
+        try:
+            accounts = li.list_accounts()
+        except LinkedInError as e:
+            print("Unipile error:", e)
+            print("Paste this output to your developer.")
+            return 1
+        print(f"Key works. LinkedIn accounts connected: {len(accounts)}")
+        for a in accounts:
+            print(f"  id={a['id']}  name={a['name']}  {a['username']}")
     elif args.cmd == "linkedin-sync":
         li = Engine().li
         if not li.configured:
