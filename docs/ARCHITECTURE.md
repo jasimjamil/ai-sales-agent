@@ -6,7 +6,7 @@
 |---|---|
 | **Claude API** | The brain: scores leads, writes openers/follow-ups/replies in the client's voice, decides when to send the link or hand over to a human. All calls are in `closer/brain.py` and return validated JSON (structured outputs). |
 | **Unipile** | LinkedIn access: search, connection requests, messages, webhooks for new messages and accepted invites (`closer/linkedin.py`). |
-| **GoHighLevel** | CRM: one sub-account per client, pipeline cards, notes, tags, notifications, forms, billing (`closer/crm.py`). |
+| **GoHighLevel** | CRM: one sub-account per client, pipeline cards, notes, tags, notifications, forms, billing. Also the **Instagram and email channel**: GHL receives those messages, our server answers through GHL Conversations (`closer/crm.py`). |
 | **This server** | The agent: scheduled jobs + webhooks + safety rules + database (`closer/engine.py`, `jobs.py`, `api.py`). |
 
 ## Why "workflow + AI" and not a free-roaming agent
@@ -41,9 +41,19 @@ GHL "Won"                   sale recorded (workflow webhook)
 weekly_report (Monday)      stats + short Claude summary → email
 ```
 
+## Other flows
+- **Day-1 Buyer List ($47):** `build_buyer_list` runs lead finding in rounds (ignoring the daily backlog limit)
+  until ~300 qualified leads exist, mostly commenters on topic posts and on posts by the creators the client named.
+- **Instagram / email:** GHL "Customer replied" workflow → `/webhooks/ghl?event=inbound&channel=...` →
+  same Claude brain (channel-aware length/tone) → reply sent through GHL Conversations.
+- **Onboarding:** GHL setup form → `/webhooks/ghl?event=onboard` → client created (matched by their contact in
+  DCL's account) → personal `/connect/<token>` link → Unipile LinkedIn login → account saved automatically.
+- **Guarantee:** the 30 days start at the first `activate`; stats show first-30-day sales and whether next month is free.
+
 ## Safety rules (closer/safety.py)
 - Per LinkedIn account per day: 20 invites, 50 cold messages, 150 replies (configurable).
-- Cold outreach only Mon–Fri 08:00–19:00 in the client's timezone; replies wait during 23:00–07:00.
+- Cold outreach only Mon–Fri 08:00–19:00 in the client's timezone; replies to people who wrote first go out 24/7
+  (`REPLY_24_7=false` holds them during 23:00–07:00).
 - Human-like delays: 20–55 s before replies, 45–180 s between cold sends.
 - Only leads the AI contacted are answered — the client's normal LinkedIn inbox is never touched.
 - If the client types a message to a lead themselves, the AI pauses for that lead.

@@ -130,8 +130,10 @@ class ClaudeBrain:
         return self._ask(client, task, WrittenMessage).message.strip()
 
     def decide_reply(self, client: Client, lead: Lead) -> ReplyDecision:
+        channel = lead.channel or "linkedin"
         task = prompts.REPLY_TASK.format(
-            name=lead.name, headline=lead.headline, status=lead.status, history=format_history(lead, client)
+            name=lead.name, headline=lead.headline, status=lead.status, history=format_history(lead, client),
+            channel=channel, channel_rule=prompts.CHANNEL_RULES.get(channel, prompts.CHANNEL_RULES["linkedin"]),
         )
         return self._ask(client, task, ReplyDecision, effort="medium")
 

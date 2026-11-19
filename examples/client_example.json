@@ -1,6 +1,8 @@
 {
   "name": "Sara Ahmed",
   "email": "sara@example.com",
+  "program_name": "AI Skills for Busy Professionals",
+  "program_url": "https://example.com/ai-skills",
   "offer": "AI Skills for Busy Professionals - a 6-week live online program that teaches managers to use ChatGPT, Claude and automation tools to save 5+ hours a week. Includes weekly live calls, templates and a private community.",
   "price": "$497",
   "checkout_url": "https://example.com/checkout/ai-skills",
@@ -8,9 +10,12 @@
   "search_keywords": "AI for managers, learning AI tools, AI productivity",
   "search_urls": "",
   "topic_post_urls": "",
+  "creators": "",
   "exclude_keywords": "AI consultant, AI agency, AI trainer, AI coach",
   "linkedin_search_api": "classic",
   "voice_samples": "Most people don't need more AI tools. They need 3 workflows that save them an hour a day.\n\nI used to spend my Mondays on reports. Now Claude drafts them in 10 minutes and I just edit. That's the whole trick: let AI do the first 80%.\n\nHappy to share what worked for me - no fluff, just what I actually use.",
   "extra_rules": "Never promise specific income results. The next cohort starts on the 1st of each month.",
-  "timezone": "Asia/Karachi"
+  "timezone": "Asia/Karachi",
+  "instagram_handle": "",
+  "buyer_list_ordered": false
 }

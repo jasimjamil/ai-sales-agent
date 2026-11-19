@@ -61,8 +61,13 @@ class Client(Base):
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(200), default="")          # weekly report goes here
     active: Mapped[bool] = mapped_column(Boolean, default=False)
+    live_since: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # first activation (guarantee)
+
+    public_token: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_urlsafe(16))
 
     # What they sell
+    program_name: Mapped[str] = mapped_column(String(300), default="")
+    program_url: Mapped[str] = mapped_column(String(500), default="")
     offer: Mapped[str] = mapped_column(Text, default="")                 # description of the program/service
     price: Mapped[str] = mapped_column(String(100), default="")          # e.g. "$497"
     checkout_url: Mapped[str] = mapped_column(String(500), default="")
@@ -71,12 +76,21 @@ class Client(Base):
     search_keywords: Mapped[str] = mapped_column(Text, default="")       # comma separated: people + post searches
     search_urls: Mapped[str] = mapped_column(Text, default="")           # LinkedIn / Sales Navigator search URLs (one per line)
     topic_post_urls: Mapped[str] = mapped_column(Text, default="")       # specific posts whose engagers are leads
+    creators: Mapped[str] = mapped_column(Text, default="")              # LinkedIn creators their buyers follow (URLs)
     exclude_keywords: Mapped[str] = mapped_column(Text, default="")      # skip headlines with these words (competitors...)
     linkedin_search_api: Mapped[str] = mapped_column(String(32), default="classic")  # or "sales_navigator"
     search_state: Mapped[dict] = mapped_column(JSON, default=dict)       # pagination cursors + used posts
     voice_samples: Mapped[str] = mapped_column(Text, default="")         # posts/messages written by the client
     extra_rules: Mapped[str] = mapped_column(Text, default="")           # anything the AI must/mustn't say
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+
+    # Day-1 Buyer List ($47 add-on)
+    buyer_list_ordered: Mapped[bool] = mapped_column(Boolean, default=False)
+    buyer_list_done_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+
+    # Other channels (replies via GHL Conversations)
+    instagram_handle: Mapped[str] = mapped_column(String(200), default="")
+    dcl_contact_id: Mapped[str] = mapped_column(String(200), default="")  # the client's contact in DCL's own GHL
 
     # LinkedIn (Unipile)
     unipile_account_id: Mapped[str] = mapped_column(String(200), default="")
@@ -105,7 +119,8 @@ class Lead(Base):
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
     token: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_urlsafe(12))
 
-    provider_id: Mapped[str] = mapped_column(String(200))                # LinkedIn member id (Unipile)
+    channel: Mapped[str] = mapped_column(String(16), default="linkedin")  # linkedin | instagram | email
+    provider_id: Mapped[str] = mapped_column(String(200))                # LinkedIn member id, or "ghl:<contact id>"
     public_identifier: Mapped[str] = mapped_column(String(200), default="")
     name: Mapped[str] = mapped_column(String(200), default="")
     headline: Mapped[str] = mapped_column(Text, default="")
@@ -113,7 +128,8 @@ class Lead(Base):
     profile_url: Mapped[str] = mapped_column(String(500), default="")
     source: Mapped[str] = mapped_column(String(300), default="")         # "search: ai course", "commented on ..."
     source_type: Mapped[str] = mapped_column(String(32), default="")     # keyword_search | search_url | post_author |
-                                                                         # post_comment | post_reaction
+                                                                         # post_comment | post_reaction | inbound
+    on_buyer_list: Mapped[bool] = mapped_column(Boolean, default=False)  # found by the Day-1 Buyer List build
     intent_signal: Mapped[str] = mapped_column(Text, default="")         # what they wrote/did that shows interest
     about: Mapped[str] = mapped_column(Text, default="")                 # profile summary / current role
     angle: Mapped[str] = mapped_column(Text, default="")                 # AI's personal hook for the first message

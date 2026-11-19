@@ -44,7 +44,12 @@ class Settings(BaseSettings):
     # Secret for the admin API (X-Admin-Key header)
     admin_api_key: str = "change-me-too"
 
-    # --- Email (weekly reports) via Resend -------------------------------
+    # --- DCL's own GHL account (where the onboarding form lives) -------
+    # Optional: used to add the client's "Connect LinkedIn" link as a note on their contact.
+    dcl_ghl_token: str = ""
+    dcl_ghl_location_id: str = ""
+
+    # --- Email (weekly reports, connect links) via Resend ----------------
     resend_api_key: str = ""
     report_from_email: str = "DCL AI Closer <reports@example.com>"
 
@@ -55,7 +60,11 @@ class Settings(BaseSettings):
     work_start_hour: int = 8         # local time of the client
     work_end_hour: int = 19
     work_days: str = "0,1,2,3,4"     # Monday=0 ... Sunday=6
-    quiet_start_hour: int = 23       # no replies between 23:00 and 07:00 local time
+    # Replies to people who wrote to us go out 24/7 (the sales page promises it).
+    # Set REPLY_24_7=false to hold replies during the quiet hours below.
+    reply_24_7: bool = True
+    quiet_start_hour: int = 23       # only used when REPLY_24_7=false
+
     quiet_end_hour: int = 7
     reply_delay_min_seconds: int = 20
     reply_delay_max_seconds: int = 55
@@ -72,6 +81,9 @@ class Settings(BaseSettings):
     use_reactions: bool = True       # also collect people who liked topic posts
     enrich_profiles_per_day: int = 25  # read full profiles of the best candidates before scoring
     backlog_days: int = 3            # stop searching when this many days of leads are already waiting
+    creator_posts_per_day: int = 3   # recent posts per creator the client's buyers follow
+    buyer_list_size: int = 300       # the $47 Day-1 Buyer List add-on
+    buyer_list_max_rounds: int = 12  # search rounds while building the list
     # Headlines containing these words are skipped before any AI call (comma separated)
     global_exclude_keywords: str = "recruiter,talent acquisition,looking for work,open to work,seeking opportunities,student,intern"
     followup_days: str = "2,4,7,10,14"

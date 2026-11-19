@@ -26,19 +26,22 @@ the client's checkout link, and reports every week. Everything shows up in **GoH
 |---|---|---|
 | Find leads | daily job | 4 sources (below) → cheap filters → full profiles of top candidates → Claude scores fit + interest → good ones saved and added to GHL with the reason and a personal angle |
 | First contact | hourly job | Connection request with a personal note (or a message if already connected), based on what the person posted/commented, inside daily limits and working hours |
-| Replies | webhook | Lead writes back → Claude answers in the client's voice in ~20–55 seconds → GHL card moves (Replied → Interested → Link Sent) |
+| Replies (24/7) | webhook | Lead writes back on **LinkedIn, Instagram or email** → Claude answers in the client's voice in ~20–55 seconds, any hour → GHL card moves (Replied → Interested → Link Sent). Instagram and email go through GHL. |
+| Day-1 Buyer List ($47) | after activation | ~300 qualified leads (people who just commented on topic posts and on posts by creators the client named), ready on day 1, tagged in GHL |
 | Checkout link | AI | Sent when the lead is interested, as a tracking link (`/go/<token>`) so clicks are counted |
 | Follow-ups | hourly job | Day 2, 4, 7, 10, 14 for people who never replied (the last one has the link), check-ins for people who went quiet |
 | Hand-over | AI + rules | "Is this a bot?", complaints, custom requests → tagged `needs-human` in GHL, nothing sent automatically |
 | Opt-out | rules | "stop", "don't message me"… → closed immediately, never contacted again |
-| Weekly report | Monday job | Messages, replies, clicks, hot leads, sales, reply rate per lead source → email to the client |
+| Weekly report | Monday job | Messages, replies, clicks, hot leads, sales, reply rate per lead source and channel, first-month guarantee status → email to the client |
+| Onboarding | GHL form | The "You're in" setup form creates the client and sends their personal **Connect LinkedIn** link |
 
 ## How it finds leads (strongest signal first)
 
 1. **People talking about the topic now** — searches recent LinkedIn posts for the client's keywords and collects the authors, commenters and likers. Their comment is saved and used in the first message.
-2. **Specific posts** the client picks (e.g. a popular post in their niche) — commenters and likers.
-3. **Saved LinkedIn / Sales Navigator searches** — paste a search URL with filters (title, industry, location…).
-4. **Keyword people search.**
+2. **Creators the client's buyers follow** (from the setup form) — commenters and likers on their recent posts.
+3. **Specific posts** the client picks (e.g. a popular post in their niche) — commenters and likers.
+4. **Saved LinkedIn / Sales Navigator searches** — paste a search URL with filters (title, industry, location…).
+5. **Keyword people search.**
 
 Searches continue page by page each day, so new people come in daily. Recruiters, job seekers, students
 and the client's competitors are filtered out before any AI cost. Searching pauses automatically when

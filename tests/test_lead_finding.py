@@ -28,6 +28,9 @@ class FakeLinkedIn:
     def post_reactions(self, account_id, social_id, label, limit=50):
         return [person("liker1", "Ops Manager AI curious", "post_reaction", "Liked a post")]
 
+    def creator_posts(self, account_id, creator, limit=3):
+        return [{"social_id": "urn:li:activity:7", "text": "creator post", "creator": "Creator"}]
+
     def search_people(self, account_id, keywords="", limit=25, cursor=None, api="classic", search_url=""):
         self.cursors_seen.append(cursor)
         page = int(cursor or 0)

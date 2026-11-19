@@ -5,16 +5,18 @@ Start locally:  uvicorn closer.api:app --reload
 
 import logging
 import os
+import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from .config import get_settings
-from .crm import CRMError, GHLClient
+from .crm import CRMError, GHLClient, dcl_note, safe
 from .db import init_db, session_scope
 from .engine import Engine, InboundMessage
 from .linkedin import LinkedInError
@@ -135,15 +137,85 @@ async def unipile_webhook(request: Request, background: BackgroundTasks):
 
 
 # ------------------------------------------------------------------ GHL workflow webhooks
-@app.post("/webhooks/ghl", dependencies=[Depends(check_webhook_secret)])
-async def ghl_webhook(request: Request):
-    """Called by GHL workflows (Webhook action). Put ?event=... in the URL:
+def _yes(value) -> bool:
+    return str(value or "").strip().lower() in ("yes", "true", "1", "on", "checked", "y")
 
-    won      card moved to Won           -> lead marked as sale
-    pause    tag 'pause-ai' added        -> AI stops for this lead
-    resume   tag 'pause-ai' removed / 'needs-human' removed -> AI continues
-    onboard  onboarding form submitted   -> new client created (inactive until DCL activates)
-    cancel   subscription cancelled      -> client deactivated
+
+def _apply_setup_form(client: Client, data: dict):
+    """Map the 'You're in' setup form (and the checkout) onto the client's settings."""
+    def get(*keys):
+        for k in keys:
+            if data.get(k):
+                return str(data[k]).strip()
+        return ""
+
+    if get("name", "full_name"):
+        client.name = get("name", "full_name")
+    for field, keys in {
+        "email": ("email",), "program_name": ("program_name",), "program_url": ("program_url",),
+        "price": ("price", "program_price"), "checkout_url": ("checkout_url", "checkout_link"),
+        "voice_samples": ("voice_samples", "posts"), "instagram_handle": ("instagram", "instagram_handle"),
+        "timezone": ("timezone",), "search_urls": ("search_urls",), "topic_post_urls": ("topic_post_urls",),
+        "exclude_keywords": ("exclude_keywords",), "extra_rules": ("extra_rules",),
+    }.items():
+        if get(*keys):
+            setattr(client, field, get(*keys))
+
+    teaches = get("teaches", "what_it_teaches")
+    if teaches or get("offer"):
+        client.offer = get("offer") or (
+            f"{client.program_name or 'The program'}: {teaches}"
+            + (f" Program page: {client.program_url}" if client.program_url else ""))
+    job_titles = get("job_titles", "who_is_it_for")
+    if job_titles or get("ideal_buyer"):
+        client.ideal_buyer = get("ideal_buyer") or f"Professionals with these roles: {job_titles}."
+
+    # "3-5 creators or topics your buyers follow": LinkedIn URLs -> creators, the rest -> topic keywords
+    creators, topics = [], []
+    for item in re.split(r"[,\n]", get("creators_topics", "creators")):
+        item = item.strip()
+        if item:
+            (creators if ("linkedin.com/in/" in item or item.startswith("@")) else topics).append(item)
+    if creators:
+        client.creators = ", ".join(creators)
+    keywords = topics + ([get("search_keywords")] if get("search_keywords") else [])
+    if keywords:
+        client.search_keywords = ", ".join(keywords)
+    if _yes(data.get("buyer_list")) or _yes(data.get("day1_buyer_list")):
+        client.buyer_list_ordered = True
+
+
+def _send_connect_link(client: Client):
+    s = get_settings()
+    link = f"{s.public_base_url.rstrip('/')}/connect/{client.public_token}"
+    text = (f"Hi {client.name.split()[0] if client.name else ''},\n\nLast step: connect your LinkedIn so your "
+            f"AI Closer can start. It takes 1 minute:\n{link}\n\n- DCL AI Closer")
+    safe(dcl_note, client.dcl_contact_id, f"Connect LinkedIn link for this client: {link}")
+    if s.resend_api_key and client.email:
+        try:
+            httpx.post("https://api.resend.com/emails", timeout=30,
+                       headers={"Authorization": f"Bearer {s.resend_api_key}"},
+                       json={"from": s.report_from_email, "to": [client.email],
+                             "subject": "Connect your LinkedIn - your AI Closer is almost live",
+                             "text": text}).raise_for_status()
+        except httpx.HTTPError as e:
+            log.warning("Connect-link email failed for client %s: %s", client.id, e)
+    return link
+
+
+@app.post("/webhooks/ghl", dependencies=[Depends(check_webhook_secret)])
+async def ghl_webhook(request: Request, background: BackgroundTasks):
+    """Called by GHL workflows (Webhook action). Put ?event=... in the URL.
+
+    From DCL's own GHL account (the client is identified by contact id / email):
+      onboard   checkout or setup form submitted -> client created/updated (inactive until DCL activates)
+      cancel    subscription cancelled           -> client deactivated
+
+    From a client's sub-account (identified by its location id):
+      inbound   someone wrote on Instagram or email (&channel=instagram|email) -> the AI replies via GHL
+      won       card moved to Won                -> lead marked as sale
+      pause     tag 'pause-ai' added             -> AI stops for this lead
+      resume    tag 'pause-ai' / 'needs-human' removed -> AI continues
     """
     payload = await request.json()
     custom = payload.get("customData") or {}
@@ -152,27 +224,48 @@ async def ghl_webhook(request: Request):
     location_id = (payload.get("location") or {}).get("id") or data.get("location_id", "")
     contact_id = data.get("contact_id") or data.get("contactId") or ""
 
+    if event in ("onboard", "cancel"):
+        with session_scope() as session:
+            client = None
+            if contact_id:
+                client = session.execute(select(Client).where(Client.dcl_contact_id == contact_id)).scalar_one_or_none()
+            if client is None and data.get("email"):
+                client = session.execute(select(Client).where(Client.email == str(data["email"]).strip())
+                                         ).scalars().first()
+            if event == "cancel":
+                if client is None:
+                    raise HTTPException(status_code=404, detail="unknown client")
+                client.active = False
+                return {"ok": True, "client_id": client.id, "active": False}
+            is_new = client is None
+            if is_new:
+                client = Client(name="New client", dcl_contact_id=contact_id)
+                session.add(client)
+            if contact_id and not client.dcl_contact_id:
+                client.dcl_contact_id = contact_id
+            _apply_setup_form(client, data)
+            session.flush()
+            link = _send_connect_link(client) if (is_new or not client.unipile_account_id) else ""
+            return {"ok": True, "client_id": client.id, "active": client.active, "connect_linkedin_url": link,
+                    "buyer_list_ordered": client.buyer_list_ordered}
+
+    if event == "inbound":
+        message = data.get("message")
+        text = message.get("body", "") if isinstance(message, dict) else str(message or data.get("body", ""))
+        channel = request.query_params.get("channel") or data.get("channel", "instagram")
+        name = data.get("full_name") or " ".join(x for x in (data.get("first_name"), data.get("last_name")) if x)
+        engine = get_engine()
+        lead_id, message_id = engine.handle_ghl_inbound(location_id, contact_id, text, channel, name,
+                                                        str(data.get("message_id") or ""))
+        if lead_id:
+            background.add_task(engine.respond_to_lead, lead_id, message_id)
+        return {"ok": True, "lead_id": lead_id}
+
     with session_scope() as session:
         client = session.execute(select(Client).where(Client.ghl_location_id == location_id)).scalar_one_or_none() \
             if location_id else None
-
-        if event == "onboard":
-            if client is None:
-                client = Client(name=data.get("name") or data.get("full_name") or "New client", ghl_location_id=location_id)
-                session.add(client)
-            for field in ("email", "offer", "price", "checkout_url", "ideal_buyer", "search_keywords", "search_urls",
-                          "topic_post_urls", "exclude_keywords", "voice_samples", "extra_rules", "timezone"):
-                if data.get(field):
-                    setattr(client, field, str(data[field]))
-            session.flush()
-            return {"ok": True, "client_id": client.id, "active": client.active}
-
         if client is None:
             raise HTTPException(status_code=404, detail="unknown GHL location")
-        if event == "cancel":
-            client.active = False
-            return {"ok": True}
-
         lead = session.execute(
             select(Lead).where(Lead.client_id == client.id, Lead.ghl_contact_id == contact_id)
         ).scalar_one_or_none()
@@ -190,9 +283,36 @@ async def ghl_webhook(request: Request):
         return {"ok": True, "lead_id": lead.id, "event": event}
 
 
+@app.get("/connect/{token}")
+def connect_linkedin(token: str):
+    """The client's personal 'Connect LinkedIn' button: opens Unipile's secure LinkedIn login."""
+    s = get_settings()
+    with session_scope() as session:
+        client = session.execute(select(Client).where(Client.public_token == token)).scalar_one_or_none()
+        if client is None:
+            raise HTTPException(404, "link not found")
+        client_id = client.id
+    base = s.public_base_url.rstrip("/")
+    expires = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    try:
+        url = get_engine().li.hosted_auth_link(
+            name=str(client_id), notify_url=f"{base}/webhooks/unipile?secret={s.webhook_secret}",
+            success_url=f"{base}/linkedin-connected", expires_iso=expires)
+    except LinkedInError as e:
+        log.warning("Connect link failed for client %s: %s", client_id, e)
+        return HTMLResponse("<h2>Something went wrong</h2><p>Please try again in a few minutes or contact DCL.</p>",
+                            status_code=503)
+    return RedirectResponse(url, status_code=302)
+
+
 # ------------------------------------------------------------------ admin API (for DCL)
 class ClientIn(BaseModel):
     name: str
+    program_name: str = ""
+    program_url: str = ""
+    creators: str = ""
+    instagram_handle: str = ""
+    buyer_list_ordered: bool = False
     email: str = ""
     offer: str = ""
     price: str = ""
@@ -297,7 +417,7 @@ def client_leads(client_id: int, status: str | None = None, limit: int = 50):
                  "open": lead.status not in CLOSED} for lead in leads]
 
 
-JOBS = {"find_leads", "send_outreach", "run_followups", "weekly_report"}
+JOBS = {"find_leads", "send_outreach", "run_followups", "weekly_report", "build_buyer_list"}
 
 
 @app.post("/admin/jobs/{job}", dependencies=[Depends(check_admin)])

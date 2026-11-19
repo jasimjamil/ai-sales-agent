@@ -10,6 +10,8 @@
     python -m closer.cli run find_leads 1          # run a job now
     python -m closer.cli stats 1
     python -m closer.cli show 1                    # see a client's settings (secrets hidden)
+    python -m closer.cli buyer-list 1              # build the Day-1 Buyer List (300 leads) now
+    python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
@@ -17,13 +19,12 @@ import argparse
 import json
 import logging
 import sys
-from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
 from .config import get_settings
 from .crm import CRMError, GHLClient
-from .db import init_db, session_scope
+from .db import init_db, session_scope, utcnow
 from .engine import Engine
 from .models import Client, Lead
 
@@ -37,7 +38,8 @@ def main(argv=None):
     a.add_argument("file")
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
-    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-link", "stats", "show"):
+    sub.add_parser("guarantee")
+    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-link", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
     st = sub.add_parser("set")
     st.add_argument("client_id", type=int)
@@ -74,7 +76,30 @@ def main(argv=None):
         with session_scope() as s:
             c = s.get(Client, args.client_id)
             c.active = args.cmd == "activate"
+            if c.active and c.live_since is None:
+                c.live_since = utcnow()  # the 30-day guarantee starts now
             print(f"{c.name}: active={c.active}")
+            if c.active:
+                missing = [label for label, ok in (("LinkedIn (unipile_account_id)", c.unipile_account_id),
+                                                   ("GHL token/location", c.ghl_token and c.ghl_location_id),
+                                                   ("GHL pipeline (run ghl-pipeline)", c.ghl_stage_ids),
+                                                   ("checkout_url", c.checkout_url)) if not ok]
+                if missing:
+                    print("Warning - still missing:", ", ".join(missing))
+                if c.buyer_list_ordered and not c.buyer_list_done_at:
+                    print("Day-1 Buyer List ordered: it will be built within the hour (or run: buyer-list",
+                          f"{c.id})")
+    elif args.cmd == "buyer-list":
+        print(Engine().build_buyer_list(args.client_id))
+    elif args.cmd == "guarantee":
+        e = Engine()
+        with session_scope() as s:
+            for c in s.execute(select(Client).where(Client.live_since.is_not(None)).order_by(Client.id)).scalars():
+                g = e.client_stats(s, c, 7)["first_month_guarantee"]
+                flag = "NEXT MONTH FREE" if g.get("next_month_free") else (
+                    "in first month" if g.get("days_live", 0) < 30 else "ok")
+                print(f"{c.id:>3}  {c.name:<28} live {g.get('days_live', 0):>3} days  "
+                      f"first-30-day sales: {g.get('sales_in_first_30_days', 0):>2}  -> {flag}")
     elif args.cmd == "ghl-pipeline":
         with session_scope() as s:
             c = s.get(Client, args.client_id)
@@ -121,11 +146,10 @@ def main(argv=None):
                 return 1
     elif args.cmd == "linkedin-link":
         st = get_settings()
-        base = st.public_base_url.rstrip("/")
-        expires = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        url = Engine().li.hosted_auth_link(str(args.client_id), f"{base}/webhooks/unipile?secret={st.webhook_secret}",
-                                           f"{base}/linkedin-connected", expires)
-        print("Send this link to the client:\n", url)
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            print("Send this personal link to the client (it opens a secure LinkedIn login):")
+            print(f"  {st.public_base_url.rstrip('/')}/connect/{c.public_token}")
     elif args.cmd == "run":
         print(getattr(Engine(), args.job)(args.client_id))
     elif args.cmd == "show":

@@ -26,7 +26,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from . import safety
 from .brain import BrainError, get_brain
 from .config import get_settings
-from .crm import GHLClient, safe
+from .crm import CRMError, GHLClient, safe
 from .db import session_scope, utcnow
 from .linkedin import LinkedInError, UnipileClient, social_id_from_url
 from .models import (
@@ -61,6 +61,10 @@ def _split(text: str | None, sep: str = ",") -> list[str]:
 
 # Higher number = further down the pipeline. Status never moves backwards automatically.
 STAGE_RANK = {NEW: 0, INVITED: 1, CONTACTED: 2, REPLIED: 3, INTERESTED: 4, LINK_SENT: 5, WON: 6}
+
+
+class SendFailed(LinkedInError):
+    """A reply could not be delivered (LinkedIn or a GHL channel)."""
 
 
 @dataclass
@@ -116,7 +120,15 @@ class Engine:
         return msg
 
     def _send_chat(self, client: Client, lead: Lead, text: str):
-        """Send into the existing chat, or open a new chat with a 1st-degree connection."""
+        """Send a message on the lead's channel. LinkedIn: existing chat or a new chat with a
+        1st-degree connection. Instagram/email: through GHL Conversations."""
+        if lead.channel in ("instagram", "email"):
+            try:
+                self.crm_factory(client).send_message(lead, text, lead.channel,
+                                                      subject=f"Re: {client.program_name or 'your message'}")
+            except CRMError as e:
+                raise SendFailed(str(e)) from e
+            return
         if lead.chat_id:
             self.li.send_message(client.unipile_account_id, lead.chat_id, text)
         else:
@@ -175,12 +187,22 @@ class Engine:
             sid = social_id_from_url(url)
             if sid and sid not in used_posts:
                 mine_post(sid, "engaged with a post the client picked")
-        state["used_posts"] = sorted(used_posts)[-1000:]
+        # C) Posts of creators the client's buyers follow (setup form: "creators your buyers follow")
+        for creator in _split(client.creators.replace("\n", ",")):
+            try:
+                posts = self.li.creator_posts(acc, creator, limit=s.creator_posts_per_day)
+            except LinkedInError as e:
+                log.warning("Creator %s failed: %s", creator, e)
+                continue
+            for post in posts:
+                if post["social_id"] not in used_posts:
+                    mine_post(post["social_id"], f"engaged with a post by {post.get('creator') or creator}")
+        state["used_posts"] = sorted(used_posts)[-2000:]
 
-        # C) Saved LinkedIn / Sales Navigator searches (precise filters), next page each day
+        # D) Saved LinkedIn / Sales Navigator searches (precise filters), next page each day
         cursors = state.setdefault("cursors", {})
         searches = [("url:" + u[:300], dict(search_url=u)) for u in _split(client.search_urls, sep="\n")]
-        # D) Keyword people searches, next page each day
+        # E) Keyword people searches, next page each day
         searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
         for key, kwargs in searches:
             try:
@@ -193,7 +215,8 @@ class Engine:
                 add(p)
         return found
 
-    def find_leads(self, client_id: int) -> dict:
+    def find_leads(self, client_id: int, ignore_backlog: bool = False, score_cap: int | None = None,
+                   buyer_list: bool = False) -> dict:
         s = self.settings
         stats = {"found": 0, "new": 0, "excluded": 0, "enriched": 0, "scored": 0, "qualified": 0}
         with session_scope() as session:
@@ -206,7 +229,7 @@ class Engine:
             waiting = session.execute(select(func.count(Lead.id)).where(
                 Lead.client_id == client.id, Lead.status == NEW, Lead.paused.is_(False))).scalar_one()
             capacity = safety.invite_cap(client) + safety.message_cap(client)
-            if waiting >= capacity * s.backlog_days:
+            if not ignore_backlog and waiting >= capacity * s.backlog_days:
                 stats["skipped"] = f"{waiting} leads already waiting"
                 return stats
 
@@ -227,7 +250,7 @@ class Engine:
                 fresh.append(p)
             # Strongest signals first (commenters, post authors), then the rest
             fresh.sort(key=lambda p: SIGNAL_RANK.get(p.get("source_type"), 0), reverse=True)
-            fresh = fresh[: s.leads_to_score_per_day]
+            fresh = fresh[: score_cap or s.leads_to_score_per_day]
             stats["new"] = len(fresh)
 
             # Read full profiles of the top candidates so Claude scores from real detail, not just a headline
@@ -266,14 +289,81 @@ class Engine:
                         score=sc.score, score_reason=f"{sc.reason} (fit {sc.fit}/10, interest {sc.intent}/10)",
                         angle=sc.angle if sc.score >= s.min_lead_score else "",
                         status=NEW if sc.score >= s.min_lead_score else DISQUALIFIED,
+                        on_buyer_list=buyer_list,
                     )
                     session.add(lead)
                     session.flush()
                     if lead.status == NEW:
                         stats["qualified"] += 1
                         safe(crm.ensure_contact, lead)
+                        if buyer_list:
+                            safe(crm.add_tags, lead, ["day1-buyer-list"])
         log.info("find_leads client=%s %s", client_id, stats)
         return stats
+
+    def build_buyer_list(self, client_id: int, size: int | None = None) -> dict:
+        """The $47 Day-1 Buyer List: collect ~300 qualified leads (mostly people who just commented on
+        posts about the topic or by the creators the client named) before the Closer goes live."""
+        s = self.settings
+        size = size or s.buyer_list_size
+        total = {"rounds": 0, "qualified": 0, "scored": 0}
+        with session_scope() as session:
+            already = session.execute(select(func.count(Lead.id)).where(
+                Lead.client_id == client_id, Lead.on_buyer_list.is_(True), Lead.status != DISQUALIFIED)).scalar_one()
+        total["qualified"] = already
+        for _ in range(s.buyer_list_max_rounds):
+            if total["qualified"] >= size:
+                break
+            r = self.find_leads(client_id, ignore_backlog=True, score_cap=150, buyer_list=True)
+            total["rounds"] += 1
+            total["qualified"] += r.get("qualified", 0)
+            total["scored"] += r.get("scored", 0)
+            if r.get("new", 0) == 0:
+                break  # every source is used up for now; the daily job keeps adding more
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if client:
+                client.buyer_list_done_at = utcnow()
+        total["target"] = size
+        total["complete"] = total["qualified"] >= size
+        log.info("build_buyer_list client=%s %s", client_id, total)
+        return total
+
+    def handle_ghl_inbound(self, location_id: str, contact_id: str, text: str, channel: str,
+                           name: str = "", message_id: str = "") -> tuple[int | None, int | None]:
+        """Someone wrote to the client on Instagram or email (GHL workflow webhook).
+        The same AI answers through GHL. Returns (lead_id, message_id) if the AI should answer."""
+        channel = channel if channel in ("instagram", "email") else "instagram"
+        with session_scope() as session:
+            client = session.execute(select(Client).where(Client.ghl_location_id == location_id)).scalar_one_or_none()
+            if not client or not client.active or not text.strip() or not contact_id:
+                return None, None
+            if message_id and session.execute(select(Message.id).where(Message.external_id == message_id)).first():
+                return None, None
+            crm = self.crm_factory(client)
+            lead = session.execute(select(Lead).where(
+                Lead.client_id == client.id, Lead.ghl_contact_id == contact_id)).scalar_one_or_none()
+            if lead is None:
+                lead = Lead(client_id=client.id, provider_id=f"ghl:{contact_id}", ghl_contact_id=contact_id,
+                            name=name or "", channel=channel, source=f"wrote on {channel}", source_type="inbound",
+                            status=REPLIED, score=0, score_reason="inbound message", is_connected=True)
+                session.add(lead)
+                session.flush()
+                safe(crm.ensure_opportunity, lead)
+                safe(crm.move_stage, lead)
+            else:
+                lead.channel = channel  # answer on the channel they just used
+            saved = self._record(session, lead, "in", "inbound", text, message_id or None)
+            lead.warm_nudges = 0
+            self._set_status(session, lead, REPLIED, crm)
+            if safety.looks_like_opt_out(text):
+                self._set_status(session, lead, OPTED_OUT, crm, force=True)
+                safe(crm.add_tags, lead, ["opted-out"])
+                return None, None
+            if lead.paused or lead.needs_human or lead.status in CLOSED:
+                return None, None
+            lead.needs_reply = True
+            return lead.id, saved.id
 
     # ------------------------------------------------------------ 2. first contact
     def send_outreach(self, client_id: int, max_sends: int | None = None, pace: bool = True) -> int:
@@ -407,7 +497,7 @@ class Engine:
                     return "superseded"  # a newer message arrived; that one's task will answer everything
             if safety.in_quiet_hours(client):
                 return "queued_quiet_hours"  # stays needs_reply=True; picked up in the morning
-            if safety.remaining_replies(session, client) <= 0:
+            if lead.channel == "linkedin" and safety.remaining_replies(session, client) <= 0:
                 return "queued_cap"
 
             crm = self.crm_factory(client)
@@ -552,6 +642,8 @@ class Engine:
                                    Lead.needs_reply.is_(False), Lead.warm_nudges < s.max_warm_nudges)
             ).scalars().all()
             for lead in warm:
+                if lead.channel == "instagram":
+                    continue  # Instagram only allows messages within 24h of the person's last message
                 if not (lead.last_outbound_at and lead.last_inbound_at and lead.last_outbound_at > lead.last_inbound_at):
                     continue
                 quiet_days = safety.days_since(lead.last_outbound_at)
@@ -619,6 +711,14 @@ class Engine:
         for source_type, contacted, replied in rows:
             best[source_type or "other"] = f"{replied}/{contacted} replied ({round(100 * replied / contacted) if contacted else 0}%)"
 
+        guarantee = {}
+        if client.live_since:
+            live_days = (utcnow() - client.live_since).days
+            first_month_sales = count_leads(Lead.status == WON, Lead.updated_at >= client.live_since,
+                                            Lead.updated_at < client.live_since + timedelta(days=30))
+            guarantee = {"days_live": live_days, "sales_in_first_30_days": first_month_sales,
+                         "next_month_free": live_days >= 30 and first_month_sales == 0}
+
         return {
             "period_days": days,
             "leads_found": count_leads(Lead.created_at >= since, Lead.status != DISQUALIFIED),
@@ -631,6 +731,12 @@ class Engine:
             "waiting_for_you": count_leads(Lead.needs_human.is_(True), Lead.status.notin_(CLOSED)),
             "sales": count_leads(Lead.status == WON, Lead.updated_at >= since),
             "reply_rate_by_source": best,
+            "replies_by_channel": dict(session.execute(
+                select(Lead.channel, func.count(func.distinct(Message.lead_id)))
+                .join(Message, Message.lead_id == Lead.id)
+                .where(Lead.client_id == client.id, Message.direction == "in", Message.created_at >= since)
+                .group_by(Lead.channel)).all()),
+            "first_month_guarantee": guarantee,
         }
 
     def weekly_report(self, client_id: int) -> dict | None:

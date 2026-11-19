@@ -104,6 +104,12 @@ class GHLClient:
         self._create_opportunity(lead)
         return contact_id
 
+    def ensure_opportunity(self, lead: Lead):
+        """Card in the pipeline for a contact that already exists in GHL (Instagram/email leads)."""
+        if lead.ghl_opportunity_id or self._skip(f"create card for {lead.name}"):
+            return
+        self._create_opportunity(lead)
+
     def _create_opportunity(self, lead: Lead):
         stage_id = (self.client.ghl_stage_ids or {}).get(STATUS_TO_STAGE.get(lead.status, "new_lead"))
         if not (self.client.ghl_pipeline_id and stage_id and lead.ghl_contact_id):
@@ -137,10 +143,35 @@ class GHLClient:
             return
         self._request("POST", f"/contacts/{lead.ghl_contact_id}/notes", json={"body": text[:5000]})
 
+    def send_message(self, lead: Lead, text: str, channel: str, subject: str = "") -> str:
+        """Reply on Instagram or email through GHL Conversations (the client's connected channels)."""
+        if self._skip(f"send {channel} message to {lead.name}") or not lead.ghl_contact_id:
+            return ""
+        if channel == "email":
+            body = {"type": "Email", "contactId": lead.ghl_contact_id, "subject": subject or "Re: your message",
+                    "html": text.replace("\n", "<br>"), "message": text}
+        else:
+            body = {"type": "IG", "contactId": lead.ghl_contact_id, "message": text}
+        data = self._request("POST", "/conversations/messages", json=body)
+        return data.get("messageId") or data.get("id") or ""
+
     def add_tags(self, lead: Lead, tags: list[str]):
         if self._skip(f"tags {tags} on {lead.name}") or not lead.ghl_contact_id:
             return
         self._request("POST", f"/contacts/{lead.ghl_contact_id}/tags", json={"tags": tags})
+
+
+def dcl_note(contact_id: str, text: str):
+    """Add a note to a client's contact in DCL's own GHL account (optional)."""
+    from types import SimpleNamespace
+
+    s = get_settings()
+    if not (s.dcl_ghl_token and s.dcl_ghl_location_id and contact_id):
+        return
+    holder = SimpleNamespace(id=0, ghl_token=s.dcl_ghl_token, ghl_location_id=s.dcl_ghl_location_id)
+    ghl = GHLClient(holder)  # type: ignore[arg-type]
+    if not ghl.dry_run:
+        ghl._request("POST", f"/contacts/{contact_id}/notes", json={"body": text})
 
 
 def safe(fn, *args, **kwargs):

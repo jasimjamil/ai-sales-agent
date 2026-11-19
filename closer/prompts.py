@@ -131,6 +131,8 @@ Set include_checkout_link=true only when they are interested or explicitly ask h
 For not_interested / opt_out: reply with one short polite line (or empty reply), no selling.
 Set needs_human=true when the rules say so; then the reply is not sent automatically.
 
+Channel: {channel}. {channel_rule}
+
 <profile>
 Name: {name}
 Headline: {headline}
@@ -140,6 +142,12 @@ Current stage: {status}
 <linkedin_conversation>
 {history}
 </linkedin_conversation>"""
+
+CHANNEL_RULES = {
+    "linkedin": "LinkedIn message: 1-4 short sentences.",
+    "instagram": "Instagram DM: 1-3 short, casual sentences.",
+    "email": "Email: a short greeting, 2-5 sentences, and the client's first name as sign-off. No subject line.",
+}
 
 REPORT_TASK = """Write a short, encouraging weekly report email body (plain text, max 120 words) for the client,
 based on these numbers from the last 7 days. Mention 1 concrete highlight and 1 suggestion. Do not invent numbers.

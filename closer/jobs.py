@@ -3,6 +3,7 @@
     every 5 min   answer any queued replies (quiet hours, retries)
     every hour    send first messages / connection requests (spread through the day)
     every hour    follow-ups and check-ins
+    every hour    build any Day-1 Buyer List that was ordered ($47 add-on)
     every day     find + score new leads
     every Monday  weekly report email
 
@@ -28,6 +29,37 @@ def _for_each_client(engine: Engine, fn_name: str, **kwargs):
             log.exception("Job %s failed for client %s", fn_name, client_id)
 
 
+def _pending_buyer_list(client_id: int) -> bool:
+    from .db import session_scope
+    from .models import Client
+
+    with session_scope() as session:
+        c = session.get(Client, client_id)
+        return bool(c and c.buyer_list_ordered and c.buyer_list_done_at is None)
+
+
+def daily_lead_finding(engine: Engine):
+    """Clients who bought the Day-1 Buyer List get it built first; everyone else gets the daily search."""
+    for client_id in engine.active_client_ids():
+        try:
+            if _pending_buyer_list(client_id):
+                engine.build_buyer_list(client_id)
+            else:
+                engine.find_leads(client_id)
+        except Exception:  # noqa: BLE001
+            log.exception("Lead finding failed for client %s", client_id)
+
+
+def pending_buyer_lists(engine: Engine):
+    """Hourly: build Buyer Lists for clients who just went live, so they don't wait until tomorrow."""
+    for client_id in engine.active_client_ids():
+        if _pending_buyer_list(client_id):
+            try:
+                engine.build_buyer_list(client_id)
+            except Exception:  # noqa: BLE001
+                log.exception("Buyer list failed for client %s", client_id)
+
+
 def outreach_per_hour() -> int:
     s = get_settings()
     hours = max(1, s.work_end_hour - s.work_start_hour)
@@ -41,7 +73,9 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     sched.add_job(_for_each_client, "cron", minute=7, args=[engine, "send_outreach"],
                   kwargs={"max_sends": outreach_per_hour()}, id="outreach")
     sched.add_job(_for_each_client, "cron", minute=37, args=[engine, "run_followups"], id="followups")
-    sched.add_job(_for_each_client, "cron", hour=5, minute=13, args=[engine, "find_leads"], id="find_leads")
+    sched.add_job(daily_lead_finding, "cron", hour=5, minute=13, args=[engine], id="find_leads")
+    # A client who just went live with a Buyer List order shouldn't wait until tomorrow morning
+    sched.add_job(pending_buyer_lists, "cron", minute=23, args=[engine], id="buyer_lists")
     sched.add_job(_for_each_client, "cron", day_of_week="mon", hour=7, minute=3, args=[engine, "weekly_report"],
                   id="weekly_report")
     return sched

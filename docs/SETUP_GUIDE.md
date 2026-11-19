@@ -62,30 +62,60 @@ In your GHL agency account, create a sub-account called "DCL Template" and set u
    | Contact tag removed → `pause-ai` or `needs-human` | `YOUR_URL/webhooks/ghl?event=resume&secret=YOUR_WEBHOOK_SECRET` |
    | Contact tag added → `needs-human` | (no webhook) send the client an SMS/email/app notification: "A lead needs you" |
    | Contact tag added → `hot-lead` | (no webhook) notify the client: "Hot lead!" |
+   | **Customer replied** → channel **Instagram** | `YOUR_URL/webhooks/ghl?event=inbound&channel=instagram&secret=YOUR_WEBHOOK_SECRET` |
+   | **Customer replied** → channel **Email** | `YOUR_URL/webhooks/ghl?event=inbound&channel=email&secret=YOUR_WEBHOOK_SECRET` |
+
+   For the two **Customer replied** workflows, add in the webhook's **Custom Data**:
+   `message` = the message body field (`{{message.body}}`). This is how the AI Closer answers on
+   **Instagram and email**: GHL receives the message, sends it to the server, Claude writes the reply in the
+   client's voice, and the server sends it back through GHL on the same channel (usually within a minute).
+   Instagram and email must be connected in the client's sub-account (Settings → Integrations).
+   Instagram only allows replies within 24 hours of the person's last message, so the AI doesn't send
+   check-ins there.
 
 4. Save it as a **Snapshot** (Settings → Snapshots). Every new client gets this snapshot, so the setup
    is done in a few clicks.
 
-### 3b. Onboarding form + billing (in your agency's main sub-account)
-1. Create a form with these fields: Name, Email, Offer (what you sell), Price, Checkout link,
-   Ideal buyer, LinkedIn search keywords (comma separated), LinkedIn/Sales Navigator search URLs (optional),
-   Competitors or words to exclude, 3 posts you wrote (voice samples),
-   Timezone.
-2. Workflow: *Form submitted* → **Webhook** to
-   `YOUR_URL/webhooks/ghl?event=onboard&secret=YOUR_WEBHOOK_SECRET`. In the webhook's
-   **Custom Data**, map the form fields to these keys: `name`, `email`, `offer`, `price`,
-   `checkout_url`, `ideal_buyer`, `search_keywords`, `search_urls`, `exclude_keywords`, `voice_samples`,
-   `timezone`.
-   This creates the client in the system (inactive until you finish setup).
-3. Billing: use GHL **SaaS mode** (needs the higher agency plan) or a GHL payment link / Stripe for
-   $147 (founding, first 10) and $297/month.
+### 3b. Checkout + setup form (in DCL's own sub-account)
+These match the sales page: **checkout** (plans + $47 Day-1 Buyer List bump) → **"You're in" setup form**.
+
+1. **Checkout:** GHL order form / payment for $147/month (founding), $297/month, $1,497/year, with the
+   **$47 Day-1 Buyer List** as an order bump. (GHL **SaaS mode** can bill sub-accounts automatically.)
+2. **Setup form** with these fields: Full name, Email, Program name, Link to your program page, Program price,
+   What does your program teach?, Who is it for? (job titles), 3–5 creators or topics your buyers follow,
+   Your checkout link, 3 of your own posts or DMs, Instagram handle, Timezone.
+3. **Workflow:** trigger *Form submitted* (setup form) → **Webhook** to
+   `YOUR_URL/webhooks/ghl?event=onboard&secret=YOUR_WEBHOOK_SECRET` with **Custom Data** keys:
+
+   | Key | Form field |
+   |---|---|
+   | `full_name`, `email` | Full name, Email |
+   | `program_name`, `program_url`, `price` | Program name, program page link, price |
+   | `teaches` | What does your program teach? |
+   | `job_titles` | Who is it for? |
+   | `creators_topics` | Creators or topics (LinkedIn profile URLs become **creators**, the rest become **topics**) |
+   | `checkout_url` | Their checkout link |
+   | `posts` | Their 3 posts / DMs (the AI learns their voice) |
+   | `instagram`, `timezone` | Instagram handle, timezone (e.g. `Asia/Karachi`) |
+   | `buyer_list` | `yes` if they bought the $47 Day-1 Buyer List (e.g. from a tag or product field) |
+
+   The contact id is sent automatically, so each client is matched to their contact in your account.
+4. **What happens:** the client is created (inactive), and they get their personal
+   **"Connect LinkedIn" link** (`YOUR_URL/connect/<token>`): by email if `RESEND_API_KEY` is set, and as a
+   note on their contact in your GHL if `DCL_GHL_TOKEN` + `DCL_GHL_LOCATION_ID` are set. You can also print it:
+   `python -m closer.cli linkedin-link <id>`.
+5. **Cancellation:** workflow *subscription cancelled* → Webhook to
+   `YOUR_URL/webhooks/ghl?event=cancel&secret=YOUR_WEBHOOK_SECRET` → the client's AI stops.
 
 ### 3c. For each new client
 1. Create their sub-account from the snapshot.
 2. In their sub-account: **Settings → Private Integrations → Create** a token with scopes for
-   **contacts** and **opportunities** (view + edit). Copy the token and the **Location ID**
-   (Settings → Business Profile).
-3. Save both in the system (step 8).
+   **contacts**, **opportunities** and **conversations / conversation messages** (view + edit; conversations are
+   needed for Instagram and email replies). Copy the token and the **Location ID** (the part after
+   `/location/` in the address bar).
+3. Save both in the system (step 8), run `ghl-pipeline` and `ghl-test`, then `activate`.
+   If they bought the **Day-1 Buyer List**, it is built automatically within the hour after activation
+   (~300 qualified leads, tagged `day1-buyer-list` in GHL), or run `python -m closer.cli buyer-list <id>`.
 
 > The GHL API endpoints are in `closer/crm.py`. They follow GHL API v2 (`services.leadconnectorhq.com`,
 > header `Version: 2021-07-28`). Check them against the official docs before going live (see step 9).
@@ -223,3 +253,5 @@ the client should use **Sales Navigator** (`linkedin_search_api: sales_navigator
 | Change how the AI writes | Edit `closer/prompts.py`, or the client's `voice_samples` / `extra_rules` |
 | Change limits / follow-up days | Railway variables (`DAILY_*_CAP`, `FOLLOWUP_DAYS`) |
 | Client cancels | GHL workflow `event=cancel`, or `python -m closer.cli deactivate <id>` |
+| Guarantee (no sale in first month = next month free) | `python -m closer.cli guarantee` lists who gets a free month (the 30 days start at `activate`) |
+| Day-1 Buyer List | Built automatically after activation; manual: `python -m closer.cli buyer-list <id>` |

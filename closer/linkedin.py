@@ -9,6 +9,7 @@ Lead sources:
   search_posts    recent posts about the client's topic (authors are warm leads)
   post_comments   people who commented on a post (their comment = buying signal)
   post_reactions  people who liked a post
+  creator_posts   recent posts of creators the client's buyers follow (their commenters are leads)
   get_profile     full profile of a candidate (about, current role) for better scoring
 
 DRY_RUN=true  -> sends are only logged (reads still use Unipile if keys are set)
@@ -57,6 +58,15 @@ def _normalize_person(item: dict, source: str, source_type: str, signal: str = "
     }
 
 
+def creator_slug(creator: str) -> str | None:
+    """'https://www.linkedin.com/in/jane-doe/' -> 'jane-doe'. Plain names with spaces can't be looked up."""
+    creator = (creator or "").strip()
+    m = re.search(r"linkedin\.com/in/([^/?#]+)", creator)
+    if m:
+        return m.group(1)
+    return creator.lstrip("@") if creator and " " not in creator and "/" not in creator else None
+
+
 def social_id_from_url(post_url: str) -> str | None:
     m = re.search(r"activity[-:](\d+)", post_url or "")
     return f"urn:li:activity:{m.group(1)}" if m else None
@@ -91,7 +101,7 @@ class UnipileClient:
                       api: str = "classic", search_url: str = "") -> tuple[list[dict], str | None]:
         """People search by keywords, or by a LinkedIn/Sales Navigator search URL copied from the browser.
         Returns (profiles, next_cursor). Pass next_cursor next time to get the following page."""
-        label = f"saved search" if search_url else f"search: {keywords}"
+        label = "saved search" if search_url else f"search: {keywords}"
         source_type = "search_url" if search_url else "keyword_search"
         if not self.configured:
             return demo_profiles(keywords or search_url, limit, label, source_type), None
@@ -118,6 +128,25 @@ class UnipileClient:
             author = _normalize_person(item.get("author") or {}, f"posted about '{keywords}'", "post_author",
                                        signal=f"Wrote a post: {text}")
             posts.append({"social_id": social_id, "text": text, "author": author})
+        return posts
+
+    def creator_posts(self, account_id: str, creator: str, limit: int = 3) -> list[dict]:
+        """Recent posts of a creator the client's buyers follow. Returns [{social_id, text, creator}]."""
+        slug = creator_slug(creator)
+        if not slug:
+            return []
+        if not self.configured:
+            return [{"social_id": f"urn:li:activity:{2000 + i}", "text": f"{slug} post {i}", "creator": slug}
+                    for i in range(min(limit, 2))]
+        profile = self._request("GET", f"/users/{slug}", params={"account_id": account_id})
+        provider_id = profile.get("provider_id") or slug
+        name = " ".join(x for x in (profile.get("first_name"), profile.get("last_name")) if x) or slug
+        data = self._request("GET", f"/users/{provider_id}/posts", params={"account_id": account_id, "limit": limit})
+        posts = []
+        for item in data.get("items", [])[:limit]:
+            social_id = item.get("social_id") or social_id_from_url(item.get("share_url", "")) or item.get("id")
+            if social_id:
+                posts.append({"social_id": social_id, "text": (item.get("text") or "")[:300], "creator": name})
         return posts
 
     def post_comments(self, account_id: str, social_id: str, label: str, limit: int = 50) -> list[dict]:

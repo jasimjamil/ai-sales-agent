@@ -60,9 +60,9 @@ def in_working_hours(client: Client, now_utc: datetime | None = None) -> bool:
 
 
 def in_quiet_hours(client: Client, now_utc: datetime | None = None) -> bool:
-    """Replies are allowed any time except at night (they wait until morning)."""
+    """With REPLY_24_7 (default) replies always go out. Otherwise they wait at night."""
     s = get_settings()
-    if s.ignore_hours:
+    if s.ignore_hours or s.reply_24_7:
         return False
     h = local_now(client, now_utc).hour
     if s.quiet_start_hour > s.quiet_end_hour:  # e.g. 23 -> 7 wraps midnight
