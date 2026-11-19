@@ -48,6 +48,14 @@ def main(argv=None):
     args = p.parse_args(argv)
 
     init_db()
+    if getattr(args, "client_id", None) is not None:
+        with session_scope() as s:
+            if s.get(Client, args.client_id) is None:
+                ids = [str(i) for i in s.execute(select(Client.id).order_by(Client.id)).scalars()]
+                print(f"Client {args.client_id} not found.")
+                print("Existing clients:", ", ".join(ids) if ids else "none yet")
+                print("Add one first:  python -m closer.cli add-client examples/client_example.json")
+                return 1
     if args.cmd == "init-db":
         print("Database ready:", get_settings().database_url)
     elif args.cmd == "add-client":
