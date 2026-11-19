@@ -169,6 +169,10 @@ def main(argv=None):
                 if not sep or field not in editable:
                     print(f"Skipped '{pair}'. Use field=value. Fields: {', '.join(sorted(editable))}")
                     continue
+                if field == "ghl_location_id" and "/location/" in value:
+                    value = value.split("/location/", 1)[1].split("/")[0]  # full GHL address pasted -> keep the ID
+                    print(f"(took the Location ID from the address: {value})")
+                value = value.strip()
                 col_type = Client.__table__.columns[field].type.python_type
                 if col_type is bool:
                     value = value.lower() in ("1", "true", "yes")
