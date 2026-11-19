@@ -249,7 +249,8 @@ class UnipileClient:
             "success_redirect_url": success_url,
         }
         errors = []
-        for path in ("/hosted/accounts/link", "/hosted/accounts", "/hosted/link", "/hosted_auth/link"):
+        for path in ("/accounts/hosted", "/accounts/hosted/link", "/accounts/link", "/accounts/hosted-auth",
+                     "/hosted/accounts/link"):
             try:
                 data = self._request("POST", path, json=body)
             except LinkedInError as e:
