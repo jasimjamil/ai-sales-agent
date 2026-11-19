@@ -71,11 +71,15 @@ class GHLClient:
         if not chosen:
             names = ", ".join(p.get("name", "") for p in pipelines) or "none"
             raise CRMError(f"Pipeline '{pipeline_name}' not found in GHL. Found: {names}")
-        by_name = {s.get("name", "").strip().lower(): s.get("id") for s in chosen.get("stages", [])}
+        # Match names ignoring case and extra spaces ("Link sent " == "Link Sent")
+        by_name = {" ".join(s.get("name", "").split()).lower(): s.get("id") for s in chosen.get("stages", [])}
         stage_ids = {}
         for key, stage_name in GHL_STAGE_NAMES.items():
             if stage_name.lower() not in by_name:
-                raise CRMError(f"Stage '{stage_name}' missing in pipeline '{pipeline_name}'")
+                found = ", ".join(f"'{st.get('name', '')}'" for st in chosen.get("stages", [])) or "none"
+                needed = ", ".join(f"'{n}'" for n in GHL_STAGE_NAMES.values())
+                raise CRMError(f"Stage '{stage_name}' missing in pipeline '{pipeline_name}'.\n"
+                               f"  Stages found:  {found}\n  Stages needed: {needed}")
             stage_ids[key] = by_name[stage_name.lower()]
         return chosen["id"], stage_ids
 
