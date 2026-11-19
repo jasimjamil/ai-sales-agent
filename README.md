@@ -85,7 +85,7 @@ tests/                 automated tests
 
 ## Next steps
 
-Read **[docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)**: accounts, GHL setup, connecting
+Read **[docs/BUSINESS.md](docs/BUSINESS.md)** for the business behind this, then **[docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)**: accounts, GHL setup, connecting
 LinkedIn, deploying to Railway, and the go-live checklist.
 
 ## Important

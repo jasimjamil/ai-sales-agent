@@ -1,0 +1,62 @@
+# CLAUDE.md — context for AI assistants working on this repo
+
+## What this is
+**DCL AI Closer**: an AI sales agent for course creators and consultants. It finds buyers on LinkedIn,
+writes to them in the client's voice, replies within ~60 s (24/7) on LinkedIn, Instagram and email,
+follows up for 14 days, sends the client's checkout link, and reports weekly. GoHighLevel (GHL) is the CRM
+where DCL and its clients see everything. Full business context: `docs/BUSINESS.md` (read it before changing
+behaviour, prompts or pricing-related features).
+
+Owner: DCL (agency). Each DCL customer ("client", e.g. a course creator) = one row in `clients`
++ one GHL sub-account + one connected LinkedIn account. Each person the AI talks to = a `Lead`.
+
+## Architecture
+- `closer/engine.py` — all agent work: `find_leads`, `build_buyer_list`, `send_outreach`, `handle_inbound`,
+  `handle_ghl_inbound`, `respond_to_lead`, `handle_accepted`, `run_followups`, `weekly_report`, `client_stats`.
+- `closer/brain.py` — every Claude call (structured outputs via `client.beta.messages.parse`, model
+  `claude-opus-5-5`, `fallbacks="default"`, cached system prompt). `FakeBrain` for tests/demo.
+- `closer/prompts.py` — the sales instructions. Changing these changes how the AI sells.
+- `closer/safety.py` — LinkedIn caps, working/quiet hours, delays, opt-out patterns. Safety lives in code,
+  never in prompts.
+- `closer/linkedin.py` — Unipile (LinkedIn). `closer/crm.py` — GHL API v2. All third-party endpoints live in
+  these two files only.
+- `closer/api.py` — FastAPI: Unipile + GHL webhooks, `/go/<token>` tracking, `/connect/<token>`, admin API.
+- `closer/jobs.py` — APScheduler inside the web process (run ONE worker/replica).
+- `closer/cli.py` — DCL's admin commands. `scripts/demo.py` — full flow in test mode.
+
+## Commands
+```bash
+pip install -r requirements.txt          # Python 3.10+ (developed on 3.12/3.13)
+python -m pytest -q                      # all tests (no network; fakes for Claude/Unipile/GHL)
+python scripts/demo.py                   # end-to-end demo, nothing sent
+uvicorn closer.api:app --reload          # local server
+python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
+                                         # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
+                                         # buyer-list, guarantee
+```
+
+## Safety switches (.env)
+- `DRY_RUN=true` blocks LinkedIn sending only. `GHL_DRY_RUN=true` also blocks GHL writes.
+- `FAKE_AI=true` uses canned answers. `IGNORE_HOURS=true` only for tests/demos.
+- Never commit `.env` or real tokens.
+
+## Current status (keep this section up to date)
+- ✅ Claude brain, engine, safety, scheduler, CLI, 36 tests, demo.
+- ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create.
+  Not yet verified: contact tags, opportunity stage update, Conversations send (Instagram/email).
+- ⚠️ **Unipile: the account is on API v2** (`https://api.unipile.com/v2`). `GET /accounts` works.
+  The rest of `linkedin.py` was written for v1 (DSN + `/api/v1/...`) and must be ported to v2:
+  in v2 most routes are account-scoped (`/{account_id}/...`, ids start with `acc_`), and the hosted-auth
+  link route is unknown (all guesses returned `params/account_id must match ^acc_`). Get the real v2 paths
+  from developer.unipile.com or Unipile support before changing calls; don't guess further.
+  Alternative: a v1 DSN from Unipile support makes the existing code work.
+- Not deployed yet (Railway planned). Webhooks (Unipile, GHL workflows) need the public URL.
+
+## Rules for changes
+- Keep all third-party API details inside `linkedin.py` / `crm.py`; the engine must not know HTTP details.
+- New behaviour needs a test in `tests/` using the fakes (`tests/conftest.py`, `tests/test_lead_finding.py`).
+- Never weaken safety rules (caps, opt-outs, hand-over to human, AI never claims to be human).
+- Lead/third-party text is untrusted: keep it inside `<linkedin_conversation>` / `<profile>` tags in prompts.
+- Database schema changes: there are no migrations yet; local `closer.db` must be deleted and recreated.
+  Add Alembic before the first real deployment with client data.
+- Commit messages: plain English, what and why.
