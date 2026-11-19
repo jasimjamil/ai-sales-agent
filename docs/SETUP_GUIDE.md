@@ -1,6 +1,7 @@
 # Setup guide — from zero to live
 
-Follow the steps in order. Keep `DRY_RUN=true` until step 9.
+Follow the steps in order. Keep `DRY_RUN=true` until step 9 (it blocks LinkedIn sending; GHL still updates,
+so you can see real leads arrive in GHL safely. Set `GHL_DRY_RUN=true` to block GHL too).
 
 ---
 
@@ -99,7 +100,12 @@ In your GHL agency account, create a sub-account called "DCL Template" and set u
 3. Webhooks (after deploy, step 7) — create two webhooks in the Unipile dashboard (or via API):
    - Source **messaging** (new messages) → `YOUR_URL/webhooks/unipile?secret=YOUR_WEBHOOK_SECRET`
    - Source **users** (new relations / accepted invites) → same URL
-4. Each client connects their LinkedIn with a link you generate (step 8).
+4. Each client's LinkedIn must be connected to Unipile. Two ways:
+   - **Quick (for you / first clients):** in the Unipile dashboard click **Connect account → LinkedIn**,
+     log in, then copy the new account's **ID** and save it:
+     `python -m closer.cli set 1 unipile_account_id=THE_ID`
+   - **Self-service (after deploy):** generate a link with `python -m closer.cli linkedin-link 1` and send it
+     to the client; when they connect, the account id is saved automatically.
 
 > The Unipile endpoints are in `closer/linkedin.py`. Check them against developer.unipile.com before
 > going live (see step 9).
@@ -156,16 +162,14 @@ python -m closer.cli add-client examples/client_example.json
 python -m closer.cli linkedin-link 1
 
 # 3. Save their GHL token + location id:
-curl -X PATCH https://YOUR_URL/admin/clients/1 \
-  -H "X-Admin-Key: YOUR_ADMIN_API_KEY" -H "Content-Type: application/json" \
-  -d '{"ghl_token": "pit-...", "ghl_location_id": "..."}'
+python -m closer.cli set 1 ghl_token=pit-... ghl_location_id=...
 
 # 4. Read their pipeline stage ids from GHL:
 python -m closer.cli ghl-pipeline 1
 
-# 5. Activate:
+# 5. Activate and check:
 python -m closer.cli activate 1
-python -m closer.cli list-clients
+python -m closer.cli show 1
 ```
 
 Run a job by hand to see what happens:

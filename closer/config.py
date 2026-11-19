@@ -13,8 +13,11 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # --- Safety switches -------------------------------------------------
-    # DRY_RUN=true: nothing is sent to LinkedIn or GHL; actions are only logged.
+    # DRY_RUN=true: nothing is sent on LinkedIn (no invites, no messages); actions are only logged.
     dry_run: bool = True
+    # GHL_DRY_RUN=true: also don't write to GoHighLevel. Default false, so in test mode you can
+    # already see real leads appear in GHL while nothing is sent to anyone on LinkedIn.
+    ghl_dry_run: bool = False
     # FAKE_AI=true: use canned AI answers instead of calling Claude (no API key needed).
     fake_ai: bool = False
     # IGNORE_HOURS=true: skip working/quiet hours (only for testing and demos!)

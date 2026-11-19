@@ -30,7 +30,7 @@ class CRMError(Exception):
 class GHLClient:
     def __init__(self, client: Client):
         self.client = client
-        self.dry_run = get_settings().dry_run
+        self.dry_run = get_settings().ghl_dry_run
 
     @property
     def configured(self) -> bool:

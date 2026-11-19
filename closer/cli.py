@@ -8,6 +8,8 @@
     python -m closer.cli linkedin-link 1           # link for the client to connect LinkedIn
     python -m closer.cli run find_leads 1          # run a job now
     python -m closer.cli stats 1
+    python -m closer.cli show 1                    # see a client's settings (secrets hidden)
+    python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
 import argparse
@@ -34,8 +36,11 @@ def main(argv=None):
     a.add_argument("file")
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
-    for name in ("activate", "deactivate", "ghl-pipeline", "linkedin-link", "stats"):
+    for name in ("activate", "deactivate", "ghl-pipeline", "linkedin-link", "stats", "show"):
         sub.add_parser(name).add_argument("client_id", type=int)
+    st = sub.add_parser("set")
+    st.add_argument("client_id", type=int)
+    st.add_argument("values", nargs="+", help="field=value pairs")
     r = sub.add_parser("run")
     r.add_argument("job", choices=["find_leads", "send_outreach", "run_followups", "weekly_report"])
     r.add_argument("client_id", type=int)
@@ -75,6 +80,30 @@ def main(argv=None):
         print("Send this link to the client:\n", url)
     elif args.cmd == "run":
         print(getattr(Engine(), args.job)(args.client_id))
+    elif args.cmd == "show":
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            for col in Client.__table__.columns:
+                value = getattr(c, col.name)
+                if col.name == "ghl_token" and value:
+                    value = value[:8] + "..." + " (hidden)"
+                print(f"{col.name:<22} {value}")
+    elif args.cmd == "set":
+        editable = {c.name for c in Client.__table__.columns} - {"id", "created_at", "search_state", "ghl_stage_ids"}
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            for pair in args.values:
+                field, sep, value = pair.partition("=")
+                if not sep or field not in editable:
+                    print(f"Skipped '{pair}'. Use field=value. Fields: {', '.join(sorted(editable))}")
+                    continue
+                col_type = Client.__table__.columns[field].type.python_type
+                if col_type is bool:
+                    value = value.lower() in ("1", "true", "yes")
+                elif col_type is int:
+                    value = int(value)
+                setattr(c, field, value)
+                print(f"{c.name}: {field} saved")
     elif args.cmd == "stats":
         e = Engine()
         with session_scope() as s:
