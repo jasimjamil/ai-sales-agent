@@ -5,6 +5,7 @@
     python -m closer.cli list-clients
     python -m closer.cli activate 1
     python -m closer.cli ghl-pipeline 1            # read stage ids from the client's GHL pipeline
+    python -m closer.cli ghl-test 1                # create a test contact + card in GHL to prove it works
     python -m closer.cli linkedin-link 1           # link for the client to connect LinkedIn
     python -m closer.cli run find_leads 1          # run a job now
     python -m closer.cli stats 1
@@ -21,10 +22,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from .config import get_settings
-from .crm import GHLClient
+from .crm import CRMError, GHLClient
 from .db import init_db, session_scope
 from .engine import Engine
-from .models import Client
+from .models import Client, Lead
 
 
 def main(argv=None):
@@ -36,7 +37,7 @@ def main(argv=None):
     a.add_argument("file")
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
-    for name in ("activate", "deactivate", "ghl-pipeline", "linkedin-link", "stats", "show"):
+    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-link", "stats", "show"):
         sub.add_parser(name).add_argument("client_id", type=int)
     st = sub.add_parser("set")
     st.add_argument("client_id", type=int)
@@ -71,6 +72,33 @@ def main(argv=None):
             c = s.get(Client, args.client_id)
             c.ghl_pipeline_id, c.ghl_stage_ids = GHLClient(c).detect_pipeline()
             print("Pipeline:", c.ghl_pipeline_id, json.dumps(c.ghl_stage_ids, indent=2))
+    elif args.cmd == "ghl-test":
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            ghl = GHLClient(c)
+            ghl.dry_run = False
+            if not ghl.configured:
+                print("Missing GHL details. First run:\n  python -m closer.cli set "
+                      f"{c.id} ghl_token=pit-... ghl_location_id=...")
+                return 1
+            try:
+                names = [p.get("name") for p in ghl.list_pipelines()]
+                print("1/3 Connected to GHL. Pipelines found:", ", ".join(names) or "none")
+                if not (c.ghl_pipeline_id and c.ghl_stage_ids):
+                    print("2/3 Pipeline not linked yet. Run: python -m closer.cli ghl-pipeline", c.id)
+                else:
+                    print("2/3 Pipeline linked:", len(c.ghl_stage_ids), "stages")
+                test = Lead(client_id=c.id, provider_id="ghl-test", name="DCL Test Lead",
+                            headline="Test contact created by DCL AI Closer - you can delete it",
+                            profile_url="https://www.linkedin.com", source="connection test",
+                            score=10, score_reason="connection test", status="new")
+                ghl.ensure_contact(test)
+                print(f"3/3 Test contact created: id={test.ghl_contact_id}"
+                      + (f", card in 'New Lead': {test.ghl_opportunity_id}" if test.ghl_opportunity_id else ""))
+                print("Open GHL -> Contacts and look for 'DCL Test Lead'. Delete it when done.")
+            except CRMError as e:
+                print("GHL error:", e)
+                return 1
     elif args.cmd == "linkedin-link":
         st = get_settings()
         base = st.public_base_url.rstrip("/")
