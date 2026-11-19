@@ -4,6 +4,13 @@ Every Unipile endpoint used by the system is in this one file. If Unipile change
 something, this is the only place to update. Endpoints follow Unipile's v1 REST API;
 check them against https://developer.unipile.com before going live.
 
+Lead sources:
+  search_people   keyword people search, or a saved LinkedIn / Sales Navigator search URL (paginated)
+  search_posts    recent posts about the client's topic (authors are warm leads)
+  post_comments   people who commented on a post (their comment = buying signal)
+  post_reactions  people who liked a post
+  get_profile     full profile of a candidate (about, current role) for better scoring
+
 DRY_RUN=true  -> sends are only logged (reads still use Unipile if keys are set)
 no Unipile keys -> demo profiles are returned so you can test lead finding
 """
@@ -24,8 +31,10 @@ class LinkedInError(Exception):
     pass
 
 
-def _normalize_person(item: dict, source: str) -> dict | None:
+def _normalize_person(item: dict, source: str, source_type: str, signal: str = "") -> dict | None:
     """Turn a Unipile person object into our standard profile dict."""
+    if not isinstance(item, dict):
+        return None
     pid = item.get("provider_id") or item.get("id") or item.get("member_id")
     if not pid:
         return None
@@ -42,7 +51,15 @@ def _normalize_person(item: dict, source: str) -> dict | None:
         or (f"https://www.linkedin.com/in/{public_id}" if public_id else ""),
         "is_connected": distance in ("FIRST_DEGREE", "DISTANCE_1", "1"),
         "source": source,
+        "source_type": source_type,
+        "signal": signal,
+        "about": "",
     }
+
+
+def social_id_from_url(post_url: str) -> str | None:
+    m = re.search(r"activity[-:](\d+)", post_url or "")
+    return f"urn:li:activity:{m.group(1)}" if m else None
 
 
 class UnipileClient:
@@ -69,42 +86,80 @@ class UnipileClient:
             raise LinkedInError(f"Unipile {method} {path} -> {r.status_code}: {r.text[:300]}")
         return r.json() if r.content else {}
 
-    # ----- reading (safe in DRY_RUN) -----------------------------------
-    def search_people(self, account_id: str, keywords: str, limit: int = 25) -> list[dict]:
+    # ----- lead sources (reading - safe in DRY_RUN) --------------------------
+    def search_people(self, account_id: str, keywords: str = "", limit: int = 25, cursor: str | None = None,
+                      api: str = "classic", search_url: str = "") -> tuple[list[dict], str | None]:
+        """People search by keywords, or by a LinkedIn/Sales Navigator search URL copied from the browser.
+        Returns (profiles, next_cursor). Pass next_cursor next time to get the following page."""
+        label = f"saved search" if search_url else f"search: {keywords}"
+        source_type = "search_url" if search_url else "keyword_search"
         if not self.configured:
-            return demo_profiles(keywords, limit)
-        data = self._request(
-            "POST", "/linkedin/search", params={"account_id": account_id, "limit": limit},
-            json={"api": "classic", "category": "people", "keywords": keywords},
-        )
-        people = [_normalize_person(i, f"search: {keywords}") for i in data.get("items", [])]
-        return [p for p in people if p][:limit]
+            return demo_profiles(keywords or search_url, limit, label, source_type), None
+        params = {"account_id": account_id, "limit": limit}
+        if cursor:
+            params["cursor"] = cursor
+        body = {"url": search_url} if search_url else {"api": api, "category": "people", "keywords": keywords}
+        data = self._request("POST", "/linkedin/search", params=params, json=body)
+        people = [_normalize_person(i, label, source_type) for i in data.get("items", [])]
+        return [p for p in people if p], data.get("cursor")
 
-    def post_engagers(self, account_id: str, post_url: str, limit: int = 50) -> list[dict]:
-        """People who commented on a LinkedIn post about the client's topic (warm leads)."""
+    def search_posts(self, account_id: str, keywords: str, limit: int = 10) -> list[dict]:
+        """Recent posts about a topic. Returns [{social_id, text, author (profile dict)}]."""
         if not self.configured:
-            return demo_profiles("post " + post_url[-20:], min(limit, 5))
-        m = re.search(r"activity[-:](\d+)", post_url)
-        if not m:
-            raise LinkedInError(f"Could not find the post id in {post_url}")
-        social_id = f"urn:li:activity:{m.group(1)}"
+            return demo_posts(keywords, min(limit, 2))
+        data = self._request("POST", "/linkedin/search", params={"account_id": account_id, "limit": limit},
+                             json={"api": "classic", "category": "posts", "keywords": keywords})
+        posts = []
+        for item in data.get("items", []):
+            social_id = item.get("social_id") or social_id_from_url(item.get("share_url", "")) or item.get("id")
+            if not social_id:
+                continue
+            text = (item.get("text") or "")[:300]
+            author = _normalize_person(item.get("author") or {}, f"posted about '{keywords}'", "post_author",
+                                       signal=f"Wrote a post: {text}")
+            posts.append({"social_id": social_id, "text": text, "author": author})
+        return posts
+
+    def post_comments(self, account_id: str, social_id: str, label: str, limit: int = 50) -> list[dict]:
+        """People who commented on a post. Their comment is saved as the buying signal."""
+        if not self.configured:
+            return demo_profiles(social_id, 3, label, "post_comment", signal="Commented: I really need to learn this")
         data = self._request("GET", f"/posts/{social_id}/comments", params={"account_id": account_id, "limit": limit})
         out = []
         for c in data.get("items", []):
             author = c.get("author_details") or c.get("author") or {}
-            if isinstance(author, dict):
-                p = _normalize_person(author, f"commented on post {m.group(1)}")
-                if p:
-                    out.append(p)
+            p = _normalize_person(author, label, "post_comment", signal=f"Commented: {(c.get('text') or '')[:300]}")
+            if p:
+                out.append(p)
+        return out
+
+    def post_reactions(self, account_id: str, social_id: str, label: str, limit: int = 50) -> list[dict]:
+        """People who liked/reacted to a post (weaker signal than a comment)."""
+        if not self.configured:
+            return demo_profiles(social_id + "r", 2, label, "post_reaction", signal="Liked a post about the topic")
+        data = self._request("GET", f"/posts/{social_id}/reactions", params={"account_id": account_id, "limit": limit})
+        out = []
+        for r in data.get("items", []):
+            p = _normalize_person(r.get("author") or r, label, "post_reaction", signal="Liked a post about the topic")
+            if p:
+                out.append(p)
         return out
 
     def get_profile(self, account_id: str, identifier: str) -> dict | None:
+        """Full profile: adds 'about' and current role, used for better scoring."""
         if not self.configured:
             return None
         data = self._request("GET", f"/users/{identifier}", params={"account_id": account_id})
-        return _normalize_person(data, "profile")
+        p = _normalize_person(data, "profile", "profile")
+        if p:
+            role = ""
+            exp = data.get("work_experience") or data.get("experience") or []
+            if exp and isinstance(exp[0], dict):
+                role = f"{exp[0].get('position', '')} at {exp[0].get('company', '')}".strip(" at")
+            p["about"] = " | ".join(x for x in ((data.get("summary") or "")[:600], role) if x)
+        return p
 
-    # ----- sending (blocked in DRY_RUN) --------------------------------
+    # ----- sending (blocked in DRY_RUN) -----------------------------------
     def send_invite(self, account_id: str, provider_id: str, note: str = "") -> None:
         if self.dry_run or not self.configured:
             log.info("[DRY_RUN] invite -> %s | note: %s", provider_id, note)
@@ -130,7 +185,7 @@ class UnipileClient:
             return
         self._request("POST", f"/chats/{chat_id}/messages", files={"text": (None, text)})
 
-    # ----- setup helpers -------------------------------------------------
+    # ----- setup helpers -----------------------------------------------------
     def hosted_auth_link(self, name: str, notify_url: str, success_url: str, expires_iso: str) -> str:
         """Link a client opens to connect their LinkedIn account to Unipile."""
         data = self._request("POST", "/hosted/accounts/link", json={
@@ -154,23 +209,37 @@ class UnipileClient:
         })
 
 
-def demo_profiles(keywords: str, limit: int) -> list[dict]:
-    """Fake profiles for testing without Unipile."""
-    roles = [
-        ("Ayesha Khan", "HR Manager | Exploring AI tools for my team", "Lahore"),
-        ("John Miller", "Marketing Director - learning AI automation", "Austin"),
-        ("Priya Sharma", "Operations Lead | Interested in AI productivity", "Dubai"),
-        ("Carlos Diaz", "Freelance designer", "Madrid"),
-        ("Fatima Noor", "Founder, small agency - want to use AI for clients", "Karachi"),
-        ("Tom Becker", "Student", "Berlin"),
-        ("Sara Lee", "Sales Manager | AI curious", "Toronto"),
-    ]
+# ----- demo data for testing without Unipile -----------------------------------
+DEMO_PEOPLE = [
+    ("Ayesha Khan", "HR Manager | Exploring AI tools for my team", "Lahore"),
+    ("John Miller", "Marketing Director - learning AI automation", "Austin"),
+    ("Priya Sharma", "Operations Lead | Interested in AI productivity", "Dubai"),
+    ("Carlos Diaz", "Freelance designer", "Madrid"),
+    ("Fatima Noor", "Founder, small agency - want to use AI for clients", "Karachi"),
+    ("Tom Becker", "Student", "Berlin"),
+    ("Sara Lee", "Sales Manager | AI curious", "Toronto"),
+    ("Mike Ross", "Technical Recruiter | Hiring AI engineers", "London"),
+    ("Hina Malik", "Team Lead, Customer Success | upskilling in AI", "Islamabad"),
+    ("David Chen", "Head of Operations - drowning in reports, want AI help", "Singapore"),
+]
+
+
+def demo_profiles(seed: str, limit: int, label: str, source_type: str, signal: str = "") -> list[dict]:
+    start = int(hashlib.sha1(seed.encode()).hexdigest(), 16) % len(DEMO_PEOPLE)
     out = []
-    for i, (name, headline, loc) in enumerate(roles[:limit]):
+    for i in range(min(limit, len(DEMO_PEOPLE))):
+        name, headline, loc = DEMO_PEOPLE[(start + i) % len(DEMO_PEOPLE)]
         pid = "demo-" + hashlib.sha1(name.encode()).hexdigest()[:10]
         out.append({
             "id": pid, "public_identifier": pid, "name": name, "headline": headline, "location": loc,
             "profile_url": f"https://www.linkedin.com/in/{pid}", "is_connected": i % 2 == 0,
-            "source": f"search: {keywords}",
+            "source": label, "source_type": source_type, "signal": signal, "about": "",
         })
     return out
+
+
+def demo_posts(keywords: str, limit: int) -> list[dict]:
+    authors = demo_profiles("posts" + keywords, limit, f"posted about '{keywords}'", "post_author",
+                            signal=f"Wrote a post asking how to start with {keywords}")
+    return [{"social_id": f"urn:li:activity:{1000 + i}", "text": f"How do I get started with {keywords}?",
+             "author": a} for i, a in enumerate(authors)]

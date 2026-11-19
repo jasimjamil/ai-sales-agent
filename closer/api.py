@@ -160,8 +160,8 @@ async def ghl_webhook(request: Request):
             if client is None:
                 client = Client(name=data.get("name") or data.get("full_name") or "New client", ghl_location_id=location_id)
                 session.add(client)
-            for field in ("email", "offer", "price", "checkout_url", "ideal_buyer", "search_keywords",
-                          "topic_post_urls", "voice_samples", "extra_rules", "timezone"):
+            for field in ("email", "offer", "price", "checkout_url", "ideal_buyer", "search_keywords", "search_urls",
+                          "topic_post_urls", "exclude_keywords", "voice_samples", "extra_rules", "timezone"):
                 if data.get(field):
                     setattr(client, field, str(data[field]))
             session.flush()
@@ -199,7 +199,10 @@ class ClientIn(BaseModel):
     checkout_url: str = ""
     ideal_buyer: str = ""
     search_keywords: str = ""
+    search_urls: str = ""
     topic_post_urls: str = ""
+    exclude_keywords: str = ""
+    linkedin_search_api: str = "classic"
     voice_samples: str = ""
     extra_rules: str = ""
     timezone: str = "UTC"

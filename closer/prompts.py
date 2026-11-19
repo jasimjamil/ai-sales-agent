@@ -51,23 +51,38 @@ def system_prompt(client: Client) -> str:
     return BASE_RULES + "\n" + client_profile(client)
 
 
-SCORE_TASK = """Score each LinkedIn profile below from 1 to 10 for how likely this person is to buy the client's offer.
-10 = clearly the ideal buyer and probably has the problem now. 1 = clearly not a fit (competitor, student with no
-budget, recruiter, unrelated field, fake/empty profile). Be strict: most profiles should score below 7.
-Return one entry per profile, using the profile's id exactly as given.
+SCORE_TASK = """Score each LinkedIn person below as a potential buyer of the client's offer.
+
+For each person give:
+- fit (1-10): how well they match the ideal buyer (role, seniority, industry, can afford it, would benefit).
+- intent (1-10): how much they are showing interest in the topic RIGHT NOW. Use the "signal": wrote a post or
+  comment asking for help / saying they want to learn this = 8-10; liked a related post = 5-6; only matched a
+  search = 3-4; no signal = 2.
+- score (1-10): overall chance they buy, weighted roughly 60% fit and 40% intent. Be strict: most people should
+  score below 7. Score 1-3 for: competitors (sell the same thing), recruiters, job seekers, students without
+  budget, vendors pitching services, empty or fake profiles.
+- reason: one short sentence.
+- angle: one concrete, personal hook for the first message, based on their signal, headline or about section
+  (e.g. "their comment that weekly reports eat their Mondays"). Empty if score < 7.
+
+Use each person's id exactly as given.
 
 {profiles}"""
 
 OPENER_TASK = """Write the FIRST message to this person. They have never talked to the client.
-Do not pitch or mention the price or link yet. Open a conversation: a personal observation + one easy question
-related to the problem the offer solves.
+Do not pitch or mention the price or link yet. Open a conversation: start from the personal angle / what they
+said or did (if they commented or posted, refer to it naturally - never quote it word for word, never sound like
+you were watching them), then ask one easy question related to the problem the offer solves.
 {length_rule}
 
 <profile>
 Name: {name}
 Headline: {headline}
 Location: {location}
+About: {about}
 How we found them: {source}
+Their signal: {signal}
+Suggested angle: {angle}
 </profile>"""
 
 FOLLOWUP_TASK = """This person has not replied. Write follow-up number {step} of {total} (sent {days} days after the first message).

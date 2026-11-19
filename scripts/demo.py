@@ -46,11 +46,15 @@ def main():
         client_id = client.id
     engine = Engine(sleep=lambda _: None)
 
-    title("STEP 1 - Find leads on LinkedIn and let the AI score them")
+    title("STEP 1 - Find leads (topic posts, searches) and let the AI score them")
     print(engine.find_leads(client_id))
     with session_scope() as s:
         for lead in s.query(Lead).order_by(Lead.score.desc()):
-            print(f"  {lead.score:>2}/10  {lead.status:<12} {lead.name:<14} {lead.headline}")
+            print(f"  {lead.score:>2}/10  {lead.status:<12} {lead.name:<14} via {lead.source_type:<14} {lead.headline}")
+            if lead.intent_signal:
+                print(f"         signal: {lead.intent_signal}")
+            if lead.angle:
+                print(f"         angle:  {lead.angle}")
 
     title("STEP 2 - First messages / connection requests (within daily limits)")
     print("sent:", engine.send_outreach(client_id, pace=False))

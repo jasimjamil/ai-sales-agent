@@ -21,8 +21,11 @@ Intent = Literal["interested", "question", "objection", "not_interested", "opt_o
 # ---------- Structured output shapes ---------------------------------------
 class ScoredProfile(BaseModel):
     profile_id: str
-    score: int = Field(description="1-10")
+    fit: int = Field(description="1-10 match with the ideal buyer")
+    intent: int = Field(description="1-10 interest shown right now")
+    score: int = Field(description="1-10 overall")
     reason: str = Field(description="one short sentence")
+    angle: str = Field(description="personal hook for the first message; empty if score < 7")
 
 
 class ScoreBatch(BaseModel):
@@ -94,7 +97,8 @@ class ClaudeBrain:
             return {}
         text = "\n\n".join(
             f"<profile id=\"{p['id']}\">\nName: {p.get('name','')}\nHeadline: {p.get('headline','')}\n"
-            f"Location: {p.get('location','')}\nFound via: {p.get('source','')}\n</profile>"
+            f"Location: {p.get('location','')}\nAbout: {p.get('about','') or '-'}\n"
+            f"Found via: {p.get('source','')}\nSignal: {p.get('signal','') or 'none'}\n</profile>"
             for p in profiles
         )
         out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text), ScoreBatch, effort="low", max_tokens=8000)
@@ -107,7 +111,9 @@ class ClaudeBrain:
             else "Maximum 3 short sentences."
         )
         task = prompts.OPENER_TASK.format(
-            length_rule=length_rule, name=lead.name, headline=lead.headline, location=lead.location, source=lead.source
+            length_rule=length_rule, name=lead.name, headline=lead.headline, location=lead.location,
+            about=lead.about or "-", source=lead.source, signal=lead.intent_signal or "none",
+            angle=lead.angle or "none",
         )
         return self._ask(client, task, WrittenMessage).message.strip()
 
@@ -142,14 +148,21 @@ class FakeBrain:
         out = {}
         keywords = [k.strip().lower() for k in (client.search_keywords or "").split(",") if k.strip()]
         for p in profiles:
-            text = f"{p.get('headline','')} {p.get('name','')}".lower()
-            hit = any(w in text for k in keywords for w in k.split())
-            score = 8 if hit else 4
-            out[p["id"]] = ScoredProfile(profile_id=p["id"], score=score, reason="keyword match" if hit else "no match")
+            text = f"{p.get('headline','')} {p.get('about','')}".lower()
+            fit = 8 if any(w in text for k in keywords for w in k.split() if len(w) > 2) else 4
+            intent = 9 if p.get("source_type") in ("post_comment", "post_author") else 6 if p.get("signal") else 3
+            score = round(fit * 0.6 + intent * 0.4)
+            angle = p.get("signal", "")[:80] or p.get("headline", "")[:80]
+            out[p["id"]] = ScoredProfile(profile_id=p["id"], fit=fit, intent=intent, score=score,
+                                         reason="keyword match" if fit > 5 else "weak match", angle=angle)
         return out
 
     def write_opener(self, client, lead, as_invite_note):
         first = (lead.name or "there").split()[0]
+        if lead.source_type in ("post_comment", "post_author"):
+            return f"Hi {first}, saw your comment about this topic - really relatable. What's been the hardest part so far?"
+        if lead.source_type == "post_reaction":
+            return f"Hi {first}, looks like we follow the same conversations about this. How are you finding it so far?"
         return f"Hi {first}, saw your work as {lead.headline[:60]}. Curious - what's your biggest challenge with this right now?"
 
     def write_followup(self, client, lead, step, total, days):

@@ -8,19 +8,20 @@
 | **Unipile** | LinkedIn access: search, connection requests, messages, webhooks for new messages and accepted invites (`closer/linkedin.py`). |
 | **GoHighLevel** | CRM: one sub-account per client, pipeline cards, notes, tags, notifications, forms, billing (`closer/crm.py`). |
 | **This server** | The agent: scheduled jobs + webhooks + safety rules + database (`closer/engine.py`, `jobs.py`, `api.py`). |
-| **MCP server** | Lets the owner manage everything from Claude Desktop (`mcp_server/server.py`). |
 
 ## Why "workflow + AI" and not a free-roaming agent
 The code decides **when** things happen (schedule, limits, follow-up days, opt-outs). Claude decides
 **what to say** and **what the lead wants**. This keeps LinkedIn limits impossible to break, keeps costs
-predictable, and makes every step testable. The free-form agent part is the MCP server, where you ask
-Claude questions and it uses tools.
+predictable, and makes every step testable.
 
 ## A lead's journey
 
 ```
-find_leads (daily)          search + topic-post commenters → Claude scores 1-10
-   │ score ≥ 7                → GHL contact + card in "New Lead"
+find_leads (daily)          sources: topic posts (authors, commenters, likers) → client's picked posts
+   │                         → saved Sales Navigator/LinkedIn searches → keyword search (next page daily)
+   │                         → filter recruiters/job seekers/competitors → read full profiles of the best
+   │                         → Claude scores fit + interest + writes a personal angle
+   │ score ≥ 7                → GHL contact (note: why now + angle) + card in "New Lead"
    ▼
 send_outreach (hourly)      connected?  yes → chat opener          → "Contacted"
    │                                    no  → invite with note       → "Contacted" (status invited)

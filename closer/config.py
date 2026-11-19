@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     invite_with_note: bool = True
     min_lead_score: int = 7          # 1-10; leads below this are skipped
     leads_to_score_per_day: int = 60 # per client, keeps AI cost under control
+    search_page_size: int = 25       # profiles per people search page
+    posts_per_keyword: int = 5       # recent topic posts to mine per keyword per day
+    use_post_search: bool = True     # find people who post/comment about the topic (strongest signal)
+    use_reactions: bool = True       # also collect people who liked topic posts
+    enrich_profiles_per_day: int = 25  # read full profiles of the best candidates before scoring
+    backlog_days: int = 3            # stop searching when this many days of leads are already waiting
+    # Headlines containing these words are skipped before any AI call (comma separated)
+    global_exclude_keywords: str = "recruiter,talent acquisition,looking for work,open to work,seeking opportunities,student,intern"
     followup_days: str = "2,4,7,10,14"
     warm_nudge_after_days: int = 3   # nudge people who replied and then went quiet
     max_warm_nudges: int = 2

@@ -1,0 +1,102 @@
+from closer.db import session_scope
+from closer.engine import Engine
+from closer.models import Client, Lead
+from tests.conftest import FakeCRM
+
+
+def person(pid, headline, source_type="keyword_search", signal=""):
+    return {"id": pid, "public_identifier": pid, "name": f"Person {pid}", "headline": headline, "location": "",
+            "profile_url": "", "is_connected": False, "source": source_type, "source_type": source_type,
+            "signal": signal, "about": ""}
+
+
+class FakeLinkedIn:
+    """Lead sources with pagination, to test find_leads without Unipile."""
+
+    def __init__(self):
+        self.cursors_seen = []
+        self.profile_reads = 0
+
+    def search_posts(self, account_id, keywords, limit=10):
+        return [{"social_id": "urn:li:activity:1", "text": "how do I start with AI?",
+                 "author": person("author1", "Manager learning AI", "post_author", "Wrote a post: how do I start?")}]
+
+    def post_comments(self, account_id, social_id, label, limit=50):
+        return [person("commenter1", "HR Manager wants AI skills", "post_comment", "Commented: I need this!"),
+                person("recruiter1", "Technical Recruiter", "post_comment", "Commented: great post")]
+
+    def post_reactions(self, account_id, social_id, label, limit=50):
+        return [person("liker1", "Ops Manager AI curious", "post_reaction", "Liked a post")]
+
+    def search_people(self, account_id, keywords="", limit=25, cursor=None, api="classic", search_url=""):
+        self.cursors_seen.append(cursor)
+        page = int(cursor or 0)
+        return [person(f"kw{page}-{i}", "Manager exploring AI") for i in range(3)], str(page + 1)
+
+    def get_profile(self, account_id, identifier):
+        self.profile_reads += 1
+        return {"about": "Leads a team of 12, wants to save time with AI", "headline": "", "location": "", "is_connected": False}
+
+
+def make_client(**extra):
+    with session_scope() as s:
+        c = Client(name="Sara", active=True, offer="AI course", ideal_buyer="managers learning AI",
+                   search_keywords="AI manager", unipile_account_id="acc-1", **extra)
+        s.add(c)
+        s.flush()
+        return c.id
+
+
+def test_sources_signals_and_exclusions():
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    cid = make_client(exclude_keywords="competitor")
+    stats = engine.find_leads(cid)
+    assert stats["excluded"] == 1  # the recruiter never reaches the AI
+    assert stats["enriched"] >= 1 and li.profile_reads >= 1
+    with session_scope() as s:
+        leads = {lead.provider_id: lead for lead in s.query(Lead)}
+    assert "recruiter1" not in leads
+    c = leads["commenter1"]
+    assert c.source_type == "post_comment" and c.intent_signal == "Commented: I need this!"
+    assert c.about.startswith("Leads a team")
+    assert c.score >= 7 and c.angle  # strong signal -> qualified with a personal angle
+
+
+def test_search_continues_on_next_page_each_day():
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    cid = make_client()
+    engine.find_leads(cid)
+    engine.find_leads(cid)
+    assert li.cursors_seen == [None, "1"]  # day 2 asks for page 2
+    with session_scope() as s:
+        state = s.get(Client, cid).search_state
+        assert state["cursors"]["kw:AI manager"] == "2"
+        assert "urn:li:activity:1" in state["used_posts"]  # same post is not mined twice
+
+
+def test_client_exclude_keywords():
+    engine = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    cid = make_client(exclude_keywords="HR Manager")
+    engine.find_leads(cid)
+    with session_scope() as s:
+        assert s.query(Lead).filter(Lead.provider_id == "commenter1").count() == 0
+
+
+def test_backlog_pauses_searching():
+    engine = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    cid = make_client(daily_invite_cap=1, daily_message_cap=1)
+    with session_scope() as s:
+        for i in range(10):
+            s.add(Lead(client_id=cid, provider_id=f"waiting{i}", status="new"))
+    stats = engine.find_leads(cid)
+    assert "skipped" in stats and stats["found"] == 0
+
+
+def test_reply_rate_by_source_in_stats(engine, client_id):
+    engine.find_leads(client_id)
+    engine.send_outreach(client_id, pace=False)
+    with session_scope() as s:
+        stats = engine.client_stats(s, s.get(Client, client_id))
+    assert stats["reply_rate_by_source"]

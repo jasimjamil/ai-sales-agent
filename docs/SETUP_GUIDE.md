@@ -67,12 +67,14 @@ In your GHL agency account, create a sub-account called "DCL Template" and set u
 
 ### 3b. Onboarding form + billing (in your agency's main sub-account)
 1. Create a form with these fields: Name, Email, Offer (what you sell), Price, Checkout link,
-   Ideal buyer, LinkedIn search keywords (comma separated), 3 posts you wrote (voice samples),
+   Ideal buyer, LinkedIn search keywords (comma separated), LinkedIn/Sales Navigator search URLs (optional),
+   Competitors or words to exclude, 3 posts you wrote (voice samples),
    Timezone.
 2. Workflow: *Form submitted* → **Webhook** to
    `YOUR_URL/webhooks/ghl?event=onboard&secret=YOUR_WEBHOOK_SECRET`. In the webhook's
    **Custom Data**, map the form fields to these keys: `name`, `email`, `offer`, `price`,
-   `checkout_url`, `ideal_buyer`, `search_keywords`, `voice_samples`, `timezone`.
+   `checkout_url`, `ideal_buyer`, `search_keywords`, `search_urls`, `exclude_keywords`, `voice_samples`,
+   `timezone`.
    This creates the client in the system (inactive until you finish setup).
 3. Billing: use GHL **SaaS mode** (needs the higher agency plan) or a GHL payment link / Stripe for
    $147 (founding, first 10) and $297/month.
@@ -186,27 +188,31 @@ python -m closer.cli stats 1
 
 ---
 
-## 10. Manage everything from Claude Desktop (MCP)
+## 10. Get the best leads (tune lead finding)
 
-1. Install Claude Desktop → **Settings → Developer → Edit Config**.
-2. Paste the contents of `docs/claude_desktop_config.example.json` and fill in:
-   - `dcl-ai-closer`: path to `mcp_server/server.py` on your computer, and the Railway Postgres URL
-   - `ghl` (optional): GHL's official MCP server with a Private Integration token + Location ID
-     (needs Node.js for `npx`; check GHL's help center for the current MCP URL and headers)
-3. Restart Claude Desktop. Now ask things like:
-   - "Give me an overview of all clients this week"
-   - "Show me hot leads for Sara"
-   - "Which leads need a human?"
-   - "Show the conversation with lead 42"
-   - "Pause the AI for lead 42"
+Each client's lead finding is set in their client settings (`examples/client_example.json`, or
+`PATCH /admin/clients/<id>`):
 
----
+| Setting | What to put | Tip |
+|---|---|---|
+| `search_keywords` | 3–6 topics their buyers talk about, comma separated: `AI for managers, learning AI tools` | Used for both post search and people search. Use the words buyers use, not the course name. |
+| `search_urls` | LinkedIn or Sales Navigator search URLs, one per line | Build the search in the browser with filters (job title, industry, country, company size), copy the URL. **Best precision.** Set `linkedin_search_api` to `sales_navigator` if they use Sales Navigator. |
+| `topic_post_urls` | URLs of popular posts in the niche, comma separated | People who commented "I need this" are the warmest leads. |
+| `exclude_keywords` | Words that mean "not a buyer": competitors, `AI consultant, AI agency` | Recruiters, job seekers and students are already excluded globally (`GLOBAL_EXCLUDE_KEYWORDS`). |
+| `ideal_buyer` | 2–3 sentences: role, seniority, industry, problem, budget | Claude uses this to score fit. The more specific, the better the leads. |
+
+How to check quality: every lead in GHL has a note with **why now** (their post/comment), the **AI score**
+(fit + interest) and the **angle** used. The weekly report shows the **reply rate per source**: put more
+effort into the sources that reply most.
+
+LinkedIn limits searches too (free accounts hit a monthly "commercial use" limit). For serious volume
+the client should use **Sales Navigator** (`linkedin_search_api: sales_navigator`).
 
 ## Everyday operations
 
 | Task | How |
 |---|---|
-| See what's happening | GHL pipeline per client, or ask Claude Desktop |
+| See what's happening | GHL pipeline per client, `python -m closer.cli stats <id>`, or `GET /admin/clients/<id>/stats` |
 | A lead needs a human | Client replies on LinkedIn themselves (AI pauses automatically), then removes the `needs-human` tag to let the AI continue |
 | Stop the AI for one lead | Add tag `pause-ai` in GHL |
 | Record a sale | Move the GHL card to **Won** |

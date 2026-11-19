@@ -97,7 +97,10 @@ class GHLClient:
         contact_id = (data.get("contact") or {}).get("id", "")
         lead.ghl_contact_id = contact_id
         self.add_note(lead, f"Found on LinkedIn ({lead.source}).\nHeadline: {lead.headline}\n"
-                            f"AI score: {lead.score}/10 - {lead.score_reason}\nProfile: {lead.profile_url}")
+                            + (f"Why now: {lead.intent_signal}\n" if lead.intent_signal else "")
+                            + f"AI score: {lead.score}/10 - {lead.score_reason}\n"
+                            + (f"Angle: {lead.angle}\n" if lead.angle else "")
+                            + f"Profile: {lead.profile_url}")
         self._create_opportunity(lead)
         return contact_id
 

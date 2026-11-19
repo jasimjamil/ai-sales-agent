@@ -5,33 +5,44 @@ client's own voice, replies to every response in under a minute, follows up for 
 the client's checkout link, and reports every week. Everything shows up in **GoHighLevel (GHL)**.
 
 ```
-            ┌──────────── GoHighLevel (CRM) ────────────┐
-            │ sub-account per client · pipeline · tags   │
-            │ onboarding form · billing · report emails  │
-            └───────▲───────────────────────▲────────────┘
-                    │ GHL API               │ GHL MCP
-   ┌────────────────┴──────┐        ┌───────┴──────────┐
-   │ This Python server    │        │ You + Claude     │
-   │ jobs + webhooks       │◄──MCP──┤ Desktop (manage) │
-   │ + safety limits       │        └──────────────────┘
-   └───┬──────────────▲────┘
-       │ Claude API   │ Unipile API + webhooks
-       ▼              │
-    Claude         LinkedIn
+        ┌──────────────── GoHighLevel (CRM) ────────────────┐
+        │ sub-account per client · pipeline · notes · tags  │
+        │ onboarding form · billing · notifications         │
+        └───────────────▲──────────────────┬────────────────┘
+               GHL API  │                  │ GHL workflow webhooks
+                        │                  ▼ (won, pause, onboard...)
+             ┌──────────┴───────────────────────────┐
+             │  This Python server (the agent)      │
+             │  jobs · webhooks · safety limits     │
+             └─────┬───────────────────────▲────────┘
+       Claude API  │                       │ Unipile API + webhooks
+                   ▼                       │
+                Claude                  LinkedIn
 ```
 
 ## What it does
 
 | Step | Who | What happens |
 |---|---|---|
-| Find leads | daily job | LinkedIn searches + people who commented on topic posts → Claude scores each profile 1–10 → good ones saved and added to GHL |
-| First contact | hourly job | Connection request with a personal note (or a message if already connected), inside daily limits and working hours |
+| Find leads | daily job | 4 sources (below) → cheap filters → full profiles of top candidates → Claude scores fit + interest → good ones saved and added to GHL with the reason and a personal angle |
+| First contact | hourly job | Connection request with a personal note (or a message if already connected), based on what the person posted/commented, inside daily limits and working hours |
 | Replies | webhook | Lead writes back → Claude answers in the client's voice in ~20–55 seconds → GHL card moves (Replied → Interested → Link Sent) |
 | Checkout link | AI | Sent when the lead is interested, as a tracking link (`/go/<token>`) so clicks are counted |
 | Follow-ups | hourly job | Day 2, 4, 7, 10, 14 for people who never replied (the last one has the link), check-ins for people who went quiet |
 | Hand-over | AI + rules | "Is this a bot?", complaints, custom requests → tagged `needs-human` in GHL, nothing sent automatically |
 | Opt-out | rules | "stop", "don't message me"… → closed immediately, never contacted again |
-| Weekly report | Monday job | Messages, replies, clicks, hot leads, sales → email to the client |
+| Weekly report | Monday job | Messages, replies, clicks, hot leads, sales, reply rate per lead source → email to the client |
+
+## How it finds leads (strongest signal first)
+
+1. **People talking about the topic now** — searches recent LinkedIn posts for the client's keywords and collects the authors, commenters and likers. Their comment is saved and used in the first message.
+2. **Specific posts** the client picks (e.g. a popular post in their niche) — commenters and likers.
+3. **Saved LinkedIn / Sales Navigator searches** — paste a search URL with filters (title, industry, location…).
+4. **Keyword people search.**
+
+Searches continue page by page each day, so new people come in daily. Recruiters, job seekers, students
+and the client's competitors are filtered out before any AI cost. Searching pauses automatically when
+enough good leads are already waiting.
 
 ## Try it in 1 minute (no accounts needed)
 
@@ -57,23 +68,22 @@ closer/
   safety.py     LinkedIn limits, working hours, opt-out rules (enforced in code)
   prompts.py    instructions for Claude - edit to change how the AI sells
   brain.py      every Claude call (structured outputs) + FakeBrain for testing
-  linkedin.py   Unipile API (LinkedIn)
+  linkedin.py   Unipile API (LinkedIn): lead sources + messaging
   crm.py        GoHighLevel API
   engine.py     the agent's work: find, contact, reply, follow up, report
   jobs.py       schedule (every 5 min / hourly / daily / Monday)
   api.py        web server: webhooks, tracking link, admin API
   cli.py        command line tool for DCL
-mcp_server/server.py   MCP tools for managing everything from Claude Desktop
 scripts/demo.py        full walkthrough in test mode
 examples/              example client settings
-docs/                  setup guide, architecture, Claude Desktop config
+docs/                  setup guide and architecture
 tests/                 automated tests
 ```
 
 ## Next steps
 
 Read **[docs/SETUP_GUIDE.md](docs/SETUP_GUIDE.md)**: accounts, GHL setup, connecting
-LinkedIn, deploying to Railway, Claude Desktop, and the go-live checklist.
+LinkedIn, deploying to Railway, and the go-live checklist.
 
 ## Important
 

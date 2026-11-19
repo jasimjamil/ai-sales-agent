@@ -67,8 +67,13 @@ class Client(Base):
     price: Mapped[str] = mapped_column(String(100), default="")          # e.g. "$497"
     checkout_url: Mapped[str] = mapped_column(String(500), default="")
     ideal_buyer: Mapped[str] = mapped_column(Text, default="")           # who should buy
-    search_keywords: Mapped[str] = mapped_column(Text, default="")       # comma separated LinkedIn searches
-    topic_post_urls: Mapped[str] = mapped_column(Text, default="")       # optional: posts whose engagers are leads
+    # --- Lead finding ---
+    search_keywords: Mapped[str] = mapped_column(Text, default="")       # comma separated: people + post searches
+    search_urls: Mapped[str] = mapped_column(Text, default="")           # LinkedIn / Sales Navigator search URLs (one per line)
+    topic_post_urls: Mapped[str] = mapped_column(Text, default="")       # specific posts whose engagers are leads
+    exclude_keywords: Mapped[str] = mapped_column(Text, default="")      # skip headlines with these words (competitors...)
+    linkedin_search_api: Mapped[str] = mapped_column(String(32), default="classic")  # or "sales_navigator"
+    search_state: Mapped[dict] = mapped_column(JSON, default=dict)       # pagination cursors + used posts
     voice_samples: Mapped[str] = mapped_column(Text, default="")         # posts/messages written by the client
     extra_rules: Mapped[str] = mapped_column(Text, default="")           # anything the AI must/mustn't say
     timezone: Mapped[str] = mapped_column(String(64), default="UTC")
@@ -106,7 +111,12 @@ class Lead(Base):
     headline: Mapped[str] = mapped_column(Text, default="")
     location: Mapped[str] = mapped_column(String(200), default="")
     profile_url: Mapped[str] = mapped_column(String(500), default="")
-    source: Mapped[str] = mapped_column(String(200), default="")         # "search: ai course" / "post: ..."
+    source: Mapped[str] = mapped_column(String(300), default="")         # "search: ai course", "commented on ..."
+    source_type: Mapped[str] = mapped_column(String(32), default="")     # keyword_search | search_url | post_author |
+                                                                         # post_comment | post_reaction
+    intent_signal: Mapped[str] = mapped_column(Text, default="")         # what they wrote/did that shows interest
+    about: Mapped[str] = mapped_column(Text, default="")                 # profile summary / current role
+    angle: Mapped[str] = mapped_column(Text, default="")                 # AI's personal hook for the first message
     is_connected: Mapped[bool] = mapped_column(Boolean, default=False)   # 1st-degree connection
 
     score: Mapped[int] = mapped_column(Integer, default=0)

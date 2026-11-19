@@ -5,8 +5,11 @@
   "price": "$497",
   "checkout_url": "https://example.com/checkout/ai-skills",
   "ideal_buyer": "Managers, team leads and business owners (not developers) who want to use AI at work but don't know where to start. English speaking, working professionals.",
-  "search_keywords": "AI productivity manager, learning AI tools, HR manager AI",
+  "search_keywords": "AI for managers, learning AI tools, AI productivity",
+  "search_urls": "",
   "topic_post_urls": "",
+  "exclude_keywords": "AI consultant, AI agency, AI trainer, AI coach",
+  "linkedin_search_api": "classic",
   "voice_samples": "Most people don't need more AI tools. They need 3 workflows that save them an hour a day.\n\nI used to spend my Mondays on reports. Now Claude drafts them in 10 minutes and I just edit. That's the whole trick: let AI do the first 80%.\n\nHappy to share what worked for me - no fluff, just what I actually use.",
   "extra_rules": "Never promise specific income results. The next cohort starts on the 1st of each month.",
   "timezone": "Asia/Karachi"

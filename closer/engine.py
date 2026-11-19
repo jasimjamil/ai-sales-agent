@@ -12,20 +12,23 @@
 The engine never decides safety rules itself - those live in safety.py.
 """
 
+import copy
 import logging
+import re
 import time
 from dataclasses import dataclass
 from datetime import timedelta
 
 import httpx
 from sqlalchemy import func, select
+from sqlalchemy.orm.attributes import flag_modified
 
 from . import safety
 from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import GHLClient, safe
 from .db import session_scope, utcnow
-from .linkedin import LinkedInError, UnipileClient
+from .linkedin import LinkedInError, UnipileClient, social_id_from_url
 from .models import (
     ACTIVE_CONVERSATION,
     CLOSED,
@@ -47,6 +50,14 @@ from .models import (
 from .prompts import CHECKOUT_PLACEHOLDER
 
 log = logging.getLogger(__name__)
+
+# How strong a lead source is as a buying signal (used to pick who to score/contact first).
+SIGNAL_RANK = {"post_comment": 5, "post_author": 4, "post_reaction": 3, "search_url": 2, "keyword_search": 1}
+
+
+def _split(text: str | None, sep: str = ",") -> list[str]:
+    return [x.strip() for x in (text or "").split(sep) if x.strip()]
+
 
 # Higher number = further down the pipeline. Status never moves backwards automatically.
 STAGE_RANK = {NEW: 0, INVITED: 1, CONTACTED: 2, REPLIED: 3, INTERESTED: 4, LINK_SENT: 5, WON: 6}
@@ -112,38 +123,126 @@ class Engine:
             lead.chat_id = self.li.start_chat(client.unipile_account_id, lead.provider_id, text)
 
     # --------------------------------------------------------------- 1. find leads
+    def _hard_excluded(self, client: Client, p: dict) -> bool:
+        """Cheap filter before any AI call: recruiters, job seekers, competitors (client's exclude list)."""
+        words = _split(self.settings.global_exclude_keywords) + _split(client.exclude_keywords)
+        text = f"{p.get('headline', '')} {p.get('name', '')}".lower()
+        return any(re.search(rf"\b{re.escape(w.lower())}\b", text) for w in words)
+
+    def _collect_candidates(self, client: Client, state: dict) -> dict[str, dict]:
+        """Gather people from every lead source. If someone appears twice, keep the strongest signal."""
+        s = self.settings
+        acc = client.unipile_account_id
+        found: dict[str, dict] = {}
+
+        def add(p):
+            if not p:
+                return
+            old = found.get(p["id"])
+            if old is None or SIGNAL_RANK.get(p.get("source_type"), 0) > SIGNAL_RANK.get(old.get("source_type"), 0):
+                found[p["id"]] = p
+
+        keywords = _split(client.search_keywords)
+        used_posts = set(state.get("used_posts", []))
+
+        def mine_post(social_id: str, label: str):
+            used_posts.add(social_id)
+            try:
+                for p in self.li.post_comments(acc, social_id, label):
+                    add(p)
+                if s.use_reactions:
+                    for p in self.li.post_reactions(acc, social_id, label):
+                        add(p)
+            except LinkedInError as e:
+                log.warning("Reading post %s failed: %s", social_id, e)
+
+        # A) Recent posts about the topic: authors + commenters + likers (people interested RIGHT NOW)
+        if s.use_post_search:
+            for kw in keywords:
+                try:
+                    posts = self.li.search_posts(acc, kw, limit=s.posts_per_keyword)
+                except LinkedInError as e:
+                    log.warning("Post search '%s' failed: %s", kw, e)
+                    continue
+                for post in posts:
+                    if post["social_id"] in used_posts:
+                        continue
+                    add(post.get("author"))
+                    mine_post(post["social_id"], f"engaged with a post about '{kw}'")
+
+        # B) Specific posts the client gave us (e.g. a competitor's or influencer's popular post)
+        for url in _split(client.topic_post_urls):
+            sid = social_id_from_url(url)
+            if sid and sid not in used_posts:
+                mine_post(sid, "engaged with a post the client picked")
+        state["used_posts"] = sorted(used_posts)[-1000:]
+
+        # C) Saved LinkedIn / Sales Navigator searches (precise filters), next page each day
+        cursors = state.setdefault("cursors", {})
+        searches = [("url:" + u[:300], dict(search_url=u)) for u in _split(client.search_urls, sep="\n")]
+        # D) Keyword people searches, next page each day
+        searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
+        for key, kwargs in searches:
+            try:
+                people, next_cursor = self.li.search_people(acc, limit=s.search_page_size, cursor=cursors.get(key), **kwargs)
+            except LinkedInError as e:
+                log.warning("Search %s failed: %s", key, e)
+                continue
+            cursors[key] = next_cursor  # None = reached the end -> starts again from page 1 next time
+            for p in people:
+                add(p)
+        return found
+
     def find_leads(self, client_id: int) -> dict:
         s = self.settings
-        stats = {"found": 0, "new": 0, "qualified": 0}
+        stats = {"found": 0, "new": 0, "excluded": 0, "enriched": 0, "scored": 0, "qualified": 0}
         with session_scope() as session:
             client = session.get(Client, client_id)
             if not client or not client.active:
                 return stats
             crm = self.crm_factory(client)
 
-            # Gather candidate profiles from keyword searches and topic posts
-            candidates: dict[str, dict] = {}
-            for kw in [k.strip() for k in client.search_keywords.split(",") if k.strip()]:
-                try:
-                    for p in self.li.search_people(client.unipile_account_id, kw, limit=25):
-                        candidates.setdefault(p["id"], p)
-                except LinkedInError as e:
-                    log.warning("Search '%s' failed for client %s: %s", kw, client.id, e)
-            for url in [u.strip() for u in client.topic_post_urls.split(",") if u.strip()]:
-                try:
-                    for p in self.li.post_engagers(client.unipile_account_id, url):
-                        candidates.setdefault(p["id"], p)
-                except LinkedInError as e:
-                    log.warning("Post engagers failed for %s: %s", url, e)
+            # Don't over-collect: if enough good leads are already waiting, save searches and AI cost.
+            waiting = session.execute(select(func.count(Lead.id)).where(
+                Lead.client_id == client.id, Lead.status == NEW, Lead.paused.is_(False))).scalar_one()
+            capacity = safety.invite_cap(client) + safety.message_cap(client)
+            if waiting >= capacity * s.backlog_days:
+                stats["skipped"] = f"{waiting} leads already waiting"
+                return stats
+
+            state = copy.deepcopy(client.search_state or {})
+            candidates = self._collect_candidates(client, state)
+            client.search_state = state
+            flag_modified(client, "search_state")
             stats["found"] = len(candidates)
 
-            # Skip people we already know, and the client themself
-            known = set(session.execute(
-                select(Lead.provider_id).where(Lead.client_id == client.id)
-            ).scalars())
-            fresh = [p for pid, p in candidates.items()
-                     if pid not in known and pid != client.linkedin_provider_id][: s.leads_to_score_per_day]
+            known = set(session.execute(select(Lead.provider_id).where(Lead.client_id == client.id)).scalars())
+            fresh = []
+            for pid, p in candidates.items():
+                if pid in known or pid == client.linkedin_provider_id:
+                    continue
+                if self._hard_excluded(client, p):
+                    stats["excluded"] += 1
+                    continue
+                fresh.append(p)
+            # Strongest signals first (commenters, post authors), then the rest
+            fresh.sort(key=lambda p: SIGNAL_RANK.get(p.get("source_type"), 0), reverse=True)
+            fresh = fresh[: s.leads_to_score_per_day]
             stats["new"] = len(fresh)
+
+            # Read full profiles of the top candidates so Claude scores from real detail, not just a headline
+            for p in fresh[: s.enrich_profiles_per_day]:
+                try:
+                    full = self.li.get_profile(client.unipile_account_id, p.get("public_identifier") or p["id"])
+                except LinkedInError as e:
+                    log.debug("Profile read failed for %s: %s", p["id"], e)
+                    continue
+                if full:
+                    p["about"] = full.get("about", "")
+                    p["headline"] = full.get("headline") or p.get("headline", "")
+                    p["location"] = full.get("location") or p.get("location", "")
+                    p["is_connected"] = p.get("is_connected") or full.get("is_connected")
+                    stats["enriched"] += 1
 
             # Claude scores them in batches of 20 (one API call per batch)
             for i in range(0, len(fresh), 20):
@@ -155,14 +254,18 @@ class Engine:
                     continue
                 for p in batch:
                     sc = scores.get(p["id"])
-                    score = sc.score if sc else 0
+                    if sc is None:
+                        continue  # not scored -> may be found again another day
+                    stats["scored"] += 1
                     lead = Lead(
                         client_id=client.id, provider_id=p["id"], public_identifier=p.get("public_identifier", ""),
                         name=p.get("name", ""), headline=p.get("headline", ""), location=p.get("location", ""),
                         profile_url=p.get("profile_url", ""), source=p.get("source", ""),
-                        is_connected=bool(p.get("is_connected")), score=score,
-                        score_reason=sc.reason if sc else "not scored",
-                        status=NEW if score >= s.min_lead_score else DISQUALIFIED,
+                        source_type=p.get("source_type", ""), intent_signal=p.get("signal", ""),
+                        about=p.get("about", ""), is_connected=bool(p.get("is_connected")),
+                        score=sc.score, score_reason=f"{sc.reason} (fit {sc.fit}/10, interest {sc.intent}/10)",
+                        angle=sc.angle if sc.score >= s.min_lead_score else "",
+                        status=NEW if sc.score >= s.min_lead_score else DISQUALIFIED,
                     )
                     session.add(lead)
                     session.flush()
@@ -506,6 +609,16 @@ class Engine:
         def count_leads(*conds):
             return session.execute(select(func.count(Lead.id)).where(Lead.client_id == client.id, *conds)).scalar_one()
 
+        # Which lead source brings replies? (all time, so it's meaningful early on)
+        best = {}
+        rows = session.execute(
+            select(Lead.source_type, func.count(Lead.id),
+                   func.count(Lead.last_inbound_at))
+            .where(Lead.client_id == client.id, Lead.first_contact_at.is_not(None))
+            .group_by(Lead.source_type)).all()
+        for source_type, contacted, replied in rows:
+            best[source_type or "other"] = f"{replied}/{contacted} replied ({round(100 * replied / contacted) if contacted else 0}%)"
+
         return {
             "period_days": days,
             "leads_found": count_leads(Lead.created_at >= since, Lead.status != DISQUALIFIED),
@@ -517,6 +630,7 @@ class Engine:
             "hot_leads_now": count_leads(Lead.status.in_((INTERESTED, LINK_SENT))),
             "waiting_for_you": count_leads(Lead.needs_human.is_(True), Lead.status.notin_(CLOSED)),
             "sales": count_leads(Lead.status == WON, Lead.updated_at >= since),
+            "reply_rate_by_source": best,
         }
 
     def weekly_report(self, client_id: int) -> dict | None:
