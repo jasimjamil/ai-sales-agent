@@ -78,8 +78,20 @@ def main(argv=None):
     elif args.cmd == "ghl-pipeline":
         with session_scope() as s:
             c = s.get(Client, args.client_id)
-            c.ghl_pipeline_id, c.ghl_stage_ids = GHLClient(c).detect_pipeline()
-            print("Pipeline:", c.ghl_pipeline_id, json.dumps(c.ghl_stage_ids, indent=2))
+            missing = [f for f in ("ghl_token", "ghl_location_id") if not getattr(c, f)]
+            if missing:
+                print("Missing:", ", ".join(missing))
+                print(f"Run:  python -m closer.cli set {c.id} " + " ".join(f"{f}=..." for f in missing))
+                print("Location ID = the part after /location/ in the GHL address bar.")
+                return 1
+            try:
+                c.ghl_pipeline_id, c.ghl_stage_ids = GHLClient(c).detect_pipeline()
+            except CRMError as e:
+                print("GHL error:", e)
+                return 1
+            print("Pipeline linked:", c.ghl_pipeline_id)
+            for key, stage_id in c.ghl_stage_ids.items():
+                print(f"  {key:<11} {stage_id}")
     elif args.cmd == "ghl-test":
         with session_scope() as s:
             c = s.get(Client, args.client_id)
