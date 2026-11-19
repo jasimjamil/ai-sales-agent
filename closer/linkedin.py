@@ -227,7 +227,8 @@ class UnipileClient:
         data = self._request("GET", "/accounts")
         out = []
         for item in data.get("items", []):
-            if str(item.get("type", "")).upper() not in ("LINKEDIN", ""):
+            kind = str(item.get("type") or item.get("provider") or "").upper()
+            if kind and "LINKEDIN" not in kind:
                 continue
             im = (item.get("connection_params") or {}).get("im") or {}
             out.append({"id": item.get("id", ""), "name": str(item.get("name", "")),
@@ -236,17 +237,33 @@ class UnipileClient:
         return out
 
     def hosted_auth_link(self, name: str, notify_url: str, success_url: str, expires_iso: str) -> str:
-        """Link a client opens to connect their LinkedIn account to Unipile."""
-        data = self._request("POST", "/hosted/accounts/link", json={
+        """Link a client opens to connect their LinkedIn account to Unipile.
+        v1 and v2 use different paths, so the known variants are tried in order."""
+        body = {
             "type": "create",
             "providers": ["LINKEDIN"],
-            "api_url": f"https://{self.dsn}",
+            "api_url": self.base.rsplit("/api/v1", 1)[0] if "/api/v1" in self.base else f"https://{self.dsn}",
             "expiresOn": expires_iso,
             "name": name,
             "notify_url": notify_url,
             "success_redirect_url": success_url,
-        })
-        return data.get("url", "")
+        }
+        errors = []
+        for path in ("/hosted/accounts/link", "/hosted/accounts", "/hosted/link", "/hosted_auth/link"):
+            try:
+                data = self._request("POST", path, json=body)
+            except LinkedInError as e:
+                errors.append(str(e))
+                text = str(e)
+                # wrong route for this API version -> try the next one; real errors stop here
+                if any(code in text for code in ("-> 404", "-> 405")) or "params/account_id" in text:
+                    continue
+                raise
+            url = data.get("url") or data.get("link") or (data.get("data") or {}).get("url", "")
+            if url:
+                return url
+            errors.append(f"{path}: no url in response {str(data)[:200]}")
+        raise LinkedInError("Could not create a hosted login link. Tried:\n  " + "\n  ".join(errors))
 
     def create_webhook(self, request_url: str, source: str, name: str, secret: str) -> dict:
         """source='messaging' for new messages, 'users' for accepted invitations."""

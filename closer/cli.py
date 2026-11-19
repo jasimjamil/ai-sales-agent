@@ -208,12 +208,12 @@ def main(argv=None):
             return 1
         mine = [a for a in accounts if a["name"] == str(args.client_id)]
         if not mine:
-            print(f"No LinkedIn account connected for client {args.client_id} yet.")
+            print(f"No LinkedIn account named '{args.client_id}' (a link made in the Unipile dashboard has no name).")
             if accounts:
                 print("Accounts in your Unipile workspace:")
                 for a in accounts:
-                    print(f"  id={a['id']}  name={a['name']}  {a['username']}")
-                print(f"If one of these is theirs:  python -m closer.cli set {args.client_id} unipile_account_id=ID")
+                    print(f"  id={a['id']}  name={a['name']}  {a['username']}  connected {a['created_at']}")
+                print(f"Save the client's one:  python -m closer.cli set {args.client_id} unipile_account_id=ID")
             return 1
         acc = sorted(mine, key=lambda a: a["created_at"])[-1]  # newest if they connected twice
         with session_scope() as s:
