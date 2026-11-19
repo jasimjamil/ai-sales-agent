@@ -153,3 +153,19 @@ def test_first_month_guarantee_flag(engine, client_id):
     with session_scope() as s:
         g = engine.client_stats(s, s.get(Client, client_id))["first_month_guarantee"]
     assert g["days_live"] == 31 and g["sales_in_first_30_days"] == 0 and g["next_month_free"] is True
+
+
+def test_linkedin_sync_saves_the_clients_account(client_id, monkeypatch, capsys):
+    from closer import cli
+    from closer.linkedin import UnipileClient
+
+    monkeypatch.setattr(UnipileClient, "configured", property(lambda self: True))
+    monkeypatch.setattr(UnipileClient, "list_accounts", lambda self: [
+        {"id": "acc-other", "name": "99", "provider_id": "", "username": "", "created_at": "1"},
+        {"id": "acc-new", "name": str(client_id), "provider_id": "ACoAA123", "username": "sara-ahmed",
+         "created_at": "2"}])
+    assert cli.main(["linkedin-sync", str(client_id)]) == 0
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        assert c.unipile_account_id == "acc-new" and c.linkedin_provider_id == "ACoAA123"
+    assert "LinkedIn connected" in capsys.readouterr().out

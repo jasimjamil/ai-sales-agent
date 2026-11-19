@@ -10,6 +10,8 @@
     python -m closer.cli run find_leads 1          # run a job now
     python -m closer.cli stats 1
     python -m closer.cli show 1                    # see a client's settings (secrets hidden)
+    python -m closer.cli linkedin-link 1 --direct  # secure Unipile login link (works before deploying)
+    python -m closer.cli linkedin-sync 1           # after the client connected: find + save their account
     python -m closer.cli buyer-list 1              # build the Day-1 Buyer List (300 leads) now
     python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
@@ -19,11 +21,13 @@ import argparse
 import json
 import logging
 import sys
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
 from .config import get_settings
 from .crm import CRMError, GHLClient
+from .linkedin import LinkedInError
 from .db import init_db, session_scope, utcnow
 from .engine import Engine
 from .models import Client, Lead
@@ -39,8 +43,11 @@ def main(argv=None):
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
     sub.add_parser("guarantee")
-    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-link", "stats", "show", "buyer-list"):
+    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
+    ll = sub.add_parser("linkedin-link")
+    ll.add_argument("client_id", type=int)
+    ll.add_argument("--direct", action="store_true", help="Unipile link straight away (no deployed server needed)")
     st = sub.add_parser("set")
     st.add_argument("client_id", type=int)
     st.add_argument("values", nargs="+", help="field=value pairs")
@@ -146,10 +153,59 @@ def main(argv=None):
                 return 1
     elif args.cmd == "linkedin-link":
         st = get_settings()
+        base = st.public_base_url.rstrip("/")
+        local = "localhost" in base or "127.0.0.1" in base
         with session_scope() as s:
             c = s.get(Client, args.client_id)
-            print("Send this personal link to the client (it opens a secure LinkedIn login):")
-            print(f"  {st.public_base_url.rstrip('/')}/connect/{c.public_token}")
+            token, name = c.public_token, c.name
+        if args.direct or local:
+            li = Engine().li
+            if not li.configured:
+                print("Add UNIPILE_DSN and UNIPILE_API_KEY to .env first.")
+                return 1
+            expires = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+            try:
+                url = li.hosted_auth_link(name=str(args.client_id),
+                                          notify_url=f"{base}/webhooks/unipile?secret={st.webhook_secret}",
+                                          success_url="https://www.linkedin.com", expires_iso=expires)
+            except LinkedInError as e:
+                print("Unipile error:", e)
+                return 1
+            print(f"Send this secure link to {name} (valid 24 hours). They log in to THEIR LinkedIn on")
+            print("Unipile's page - you never see their password:\n")
+            print(f"  {url}\n")
+            print(f"When they say it's done, run:  python -m closer.cli linkedin-sync {args.client_id}")
+        else:
+            print(f"Send this personal link to {name} (it opens a secure LinkedIn login, the account is saved")
+            print("automatically when they finish):\n")
+            print(f"  {base}/connect/{token}")
+    elif args.cmd == "linkedin-sync":
+        li = Engine().li
+        if not li.configured:
+            print("Add UNIPILE_DSN and UNIPILE_API_KEY to .env first.")
+            return 1
+        try:
+            accounts = li.list_accounts()
+        except LinkedInError as e:
+            print("Unipile error:", e)
+            return 1
+        mine = [a for a in accounts if a["name"] == str(args.client_id)]
+        if not mine:
+            print(f"No LinkedIn account connected for client {args.client_id} yet.")
+            if accounts:
+                print("Accounts in your Unipile workspace:")
+                for a in accounts:
+                    print(f"  id={a['id']}  name={a['name']}  {a['username']}")
+                print(f"If one of these is theirs:  python -m closer.cli set {args.client_id} unipile_account_id=ID")
+            return 1
+        acc = sorted(mine, key=lambda a: a["created_at"])[-1]  # newest if they connected twice
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            c.unipile_account_id = acc["id"]
+            if acc["provider_id"]:
+                c.linkedin_provider_id = acc["provider_id"]
+            print(f"{c.name}: LinkedIn connected (account {acc['id']}"
+                  + (f", {acc['username']}" if acc["username"] else "") + ")")
     elif args.cmd == "run":
         print(getattr(Engine(), args.job)(args.client_id))
     elif args.cmd == "show":

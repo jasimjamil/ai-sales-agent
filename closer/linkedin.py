@@ -215,6 +215,19 @@ class UnipileClient:
         self._request("POST", f"/chats/{chat_id}/messages", files={"text": (None, text)})
 
     # ----- setup helpers -----------------------------------------------------
+    def list_accounts(self) -> list[dict]:
+        """All LinkedIn accounts connected to your Unipile workspace."""
+        data = self._request("GET", "/accounts")
+        out = []
+        for item in data.get("items", []):
+            if str(item.get("type", "")).upper() not in ("LINKEDIN", ""):
+                continue
+            im = (item.get("connection_params") or {}).get("im") or {}
+            out.append({"id": item.get("id", ""), "name": str(item.get("name", "")),
+                        "provider_id": im.get("id") or "", "username": im.get("username") or im.get("publicIdentifier") or "",
+                        "created_at": item.get("created_at", "")})
+        return out
+
     def hosted_auth_link(self, name: str, notify_url: str, success_url: str, expires_iso: str) -> str:
         """Link a client opens to connect their LinkedIn account to Unipile."""
         data = self._request("POST", "/hosted/accounts/link", json={
