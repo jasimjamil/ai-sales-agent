@@ -4,7 +4,8 @@
     python -m closer.cli add-client examples/client_example.json [--activate]
     python -m closer.cli list-clients
     python -m closer.cli activate 1
-    python -m closer.cli ghl-pipeline 1            # read stage ids from the client's GHL pipeline
+    python -m closer.cli ghl-pipelines 1           # list the client's GHL pipelines and their stages
+    python -m closer.cli ghl-pipeline 1            # link "DCL AI Closer" (or --name "Any Pipeline")
     python -m closer.cli ghl-test 1                # create a test contact + card in GHL to prove it works
     python -m closer.cli linkedin-link 1           # link for the client to connect LinkedIn
     python -m closer.cli run find_leads 1          # run a job now
@@ -45,7 +46,12 @@ def main(argv=None):
     sub.add_parser("list-clients")
     sub.add_parser("guarantee")
     sub.add_parser("linkedin-test")
-    for name in ("activate", "deactivate", "ghl-pipeline", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
+    gp = sub.add_parser("ghl-pipeline")
+    gp.add_argument("client_id", type=int)
+    gp.add_argument("--name", help="pipeline to use (default: the saved one, or 'DCL AI Closer')")
+    gp.add_argument("--map", nargs="*", help='pick stages by hand, e.g. link_sent="Proposal Sent"')
+    sub.add_parser("ghl-pipelines").add_argument("client_id", type=int)
+    for name in ("activate", "deactivate", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
     ll = sub.add_parser("linkedin-link")
     ll.add_argument("client_id", type=int)
@@ -109,7 +115,7 @@ def main(argv=None):
                     "in first month" if g.get("days_live", 0) < 30 else "ok")
                 print(f"{c.id:>3}  {c.name:<28} live {g.get('days_live', 0):>3} days  "
                       f"first-30-day sales: {g.get('sales_in_first_30_days', 0):>2}  -> {flag}")
-    elif args.cmd == "ghl-pipeline":
+    elif args.cmd in ("ghl-pipeline", "ghl-pipelines"):
         with session_scope() as s:
             c = s.get(Client, args.client_id)
             missing = [f for f in ("ghl_token", "ghl_location_id") if not getattr(c, f)]
@@ -118,14 +124,31 @@ def main(argv=None):
                 print(f"Run:  python -m closer.cli set {c.id} " + " ".join(f"{f}=..." for f in missing))
                 print("Location ID = the part after /location/ in the GHL address bar.")
                 return 1
+            ghl = GHLClient(c)
             try:
-                c.ghl_pipeline_id, c.ghl_stage_ids = GHLClient(c).detect_pipeline()
+                if args.cmd == "ghl-pipelines":
+                    for p in ghl.list_pipelines():
+                        mark = "  <- used by the AI" if p.get("id") == c.ghl_pipeline_id else ""
+                        print(f"'{p.get('name')}'{mark}")
+                        print("   stages: " + ", ".join(st.get("name", "") for st in p.get("stages", [])))
+                    print(f"\nUse one:  python -m closer.cli ghl-pipeline {c.id} --name \"Pipeline name\"")
+                    return 0
+                overrides = {}
+                for pair in args.map or []:
+                    key, sep, stage = pair.partition("=")
+                    if sep:
+                        overrides[key.strip()] = stage.strip()
+                name = args.name or c.ghl_pipeline_name or "DCL AI Closer"
+                c.ghl_pipeline_id, c.ghl_stage_ids, report = ghl.detect_pipeline(name, overrides)
+                c.ghl_pipeline_name = name
             except CRMError as e:
                 print("GHL error:", e)
                 return 1
-            print("Pipeline linked:", c.ghl_pipeline_id)
-            for key, stage_id in c.ghl_stage_ids.items():
-                print(f"  {key:<11} {stage_id}")
+            print(f"Pipeline linked: '{name}'. The AI moves cards like this:")
+            for line in report:
+                print("  " + line)
+            print("\nTo change one:  python -m closer.cli ghl-pipeline", c.id,
+                  f'--name "{name}" --map link_sent="Proposal Sent"')
     elif args.cmd == "ghl-test":
         with session_scope() as s:
             c = s.get(Client, args.client_id)

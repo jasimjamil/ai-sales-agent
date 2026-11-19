@@ -375,10 +375,11 @@ def detect_ghl_pipeline(client_id: int, pipeline_name: str = "DCL AI Closer"):
         if not c:
             raise HTTPException(404, "client not found")
         try:
-            c.ghl_pipeline_id, c.ghl_stage_ids = GHLClient(c).detect_pipeline(pipeline_name)
+            c.ghl_pipeline_id, c.ghl_stage_ids, report = GHLClient(c).detect_pipeline(pipeline_name)
+            c.ghl_pipeline_name = pipeline_name
         except CRMError as e:
             raise HTTPException(400, str(e)) from e
-        return {"pipeline_id": c.ghl_pipeline_id, "stages": c.ghl_stage_ids}
+        return {"pipeline_id": c.ghl_pipeline_id, "stages": c.ghl_stage_ids, "mapping": report}
 
 
 @app.post("/admin/clients/{client_id}/linkedin-link", dependencies=[Depends(check_admin)])

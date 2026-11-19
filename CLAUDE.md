@@ -41,9 +41,12 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 36 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 43 tests, demo.
 - ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create.
   Not yet verified: contact tags, opportunity stage update, Conversations send (Instagram/email).
+- ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;
+  stages re-read automatically if the client edits the pipeline).
+- `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
 - ⚠️ **Unipile: the account is on API v2** (`https://api.unipile.com/v2`). `GET /accounts` works.
   The rest of `linkedin.py` was written for v1 (DSN + `/api/v1/...`) and must be ported to v2:
   in v2 most routes are account-scoped (`/{account_id}/...`, ids start with `acc_`), and the hosted-auth

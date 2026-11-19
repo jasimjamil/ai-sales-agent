@@ -107,6 +107,18 @@ These match the sales page: **checkout** (plans + $47 Day-1 Buyer List bump) →
 5. **Cancellation:** workflow *subscription cancelled* → Webhook to
    `YOUR_URL/webhooks/ghl?event=cancel&secret=YOUR_WEBHOOK_SECRET` → the client's AI stops.
 
+### Using the client's own pipeline (optional)
+The AI works with **any** pipeline, not only `DCL AI Closer`:
+```bash
+python -m closer.cli ghl-pipelines 1                                  # see all pipelines + stages
+python -m closer.cli ghl-pipeline 1 --name "Marketing Pipeline"       # use that one
+python -m closer.cli ghl-pipeline 1 --name "Marketing Pipeline" --map interested="Negotiation"
+```
+Stages are matched by meaning (e.g. Qualified → interested, Proposal Sent → link sent). Missing steps keep the
+card where it is, and Won/Lost set the card's status if there is no such stage. If the client renames or
+deletes a stage later, the system re-reads the pipeline automatically. A separate `DCL AI Closer` pipeline is
+still recommended, so AI leads don't mix with the client's own deals and automations.
+
 ### 3c. For each new client
 1. Create their sub-account from the snapshot.
 2. In their sub-account: **Settings → Private Integrations → Create** a token with scopes for

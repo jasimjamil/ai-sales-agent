@@ -99,6 +99,7 @@ class Client(Base):
     # GoHighLevel sub-account
     ghl_location_id: Mapped[str] = mapped_column(String(200), default="")
     ghl_token: Mapped[str] = mapped_column(String(500), default="")
+    ghl_pipeline_name: Mapped[str] = mapped_column(String(200), default="DCL AI Closer")  # any pipeline works
     ghl_pipeline_id: Mapped[str] = mapped_column(String(200), default="")
     ghl_stage_ids: Mapped[dict] = mapped_column(JSON, default=dict)
 
