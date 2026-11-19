@@ -1,0 +1,81 @@
+"""All settings come from environment variables (or a .env file).
+
+Copy .env.example to .env and fill it in. Every setting has a safe default,
+so the system runs in test mode (DRY_RUN + FAKE_AI) with no keys at all.
+"""
+
+from functools import lru_cache
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # --- Safety switches -------------------------------------------------
+    # DRY_RUN=true: nothing is sent to LinkedIn or GHL; actions are only logged.
+    dry_run: bool = True
+    # FAKE_AI=true: use canned AI answers instead of calling Claude (no API key needed).
+    fake_ai: bool = False
+    # IGNORE_HOURS=true: skip working/quiet hours (only for testing and demos!)
+    ignore_hours: bool = False
+
+    # --- Database --------------------------------------------------------
+    # SQLite for local testing. In production use Postgres, e.g.
+    # postgresql+psycopg://user:pass@host:5432/dbname
+    database_url: str = "sqlite:///./closer.db"
+
+    # --- Claude (Anthropic) ---------------------------------------------
+    anthropic_api_key: str = ""
+    claude_model: str = "claude-opus-5-5"
+
+    # --- Unipile (LinkedIn) ---------------------------------------------
+    # Your Unipile DSN, e.g. "api8.unipile.com:13851" (shown in the Unipile dashboard)
+    unipile_dsn: str = ""
+    unipile_api_key: str = ""
+
+    # --- Public URL of this server (for tracking links and webhooks) ----
+    public_base_url: str = "http://localhost:8000"
+    # Shared secret that every incoming webhook must carry (?secret=... or X-Webhook-Secret header)
+    webhook_secret: str = "change-me"
+    # Secret for the admin API (X-Admin-Key header)
+    admin_api_key: str = "change-me-too"
+
+    # --- Email (weekly reports) via Resend -------------------------------
+    resend_api_key: str = ""
+    report_from_email: str = "DCL AI Closer <reports@example.com>"
+
+    # --- LinkedIn safety limits (per LinkedIn account, per day) ---------
+    daily_invite_cap: int = 20
+    daily_message_cap: int = 50      # cold messages: openers + follow-ups
+    daily_reply_cap: int = 150       # replies to people who wrote back
+    work_start_hour: int = 8         # local time of the client
+    work_end_hour: int = 19
+    work_days: str = "0,1,2,3,4"     # Monday=0 ... Sunday=6
+    quiet_start_hour: int = 23       # no replies between 23:00 and 07:00 local time
+    quiet_end_hour: int = 7
+    reply_delay_min_seconds: int = 20
+    reply_delay_max_seconds: int = 55
+
+    # --- Lead finding -----------------------------------------------------
+    # Send the first message inside the connection request note (needs LinkedIn Premium for
+    # unlimited notes). If false: plain invite, first message is sent after they accept.
+    invite_with_note: bool = True
+    min_lead_score: int = 7          # 1-10; leads below this are skipped
+    leads_to_score_per_day: int = 60 # per client, keeps AI cost under control
+    followup_days: str = "2,4,7,10,14"
+    warm_nudge_after_days: int = 3   # nudge people who replied and then went quiet
+    max_warm_nudges: int = 2
+
+    @property
+    def followup_schedule(self) -> list[int]:
+        return [int(x) for x in self.followup_days.split(",") if x.strip()]
+
+    @property
+    def work_day_list(self) -> list[int]:
+        return [int(x) for x in self.work_days.split(",") if x.strip()]
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

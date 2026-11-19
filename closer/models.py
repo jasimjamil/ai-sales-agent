@@ -1,0 +1,163 @@
+"""Database tables.
+
+Client  = a DCL customer (e.g. Sara, who sells an AI course)
+Lead    = a LinkedIn person the AI found for that client (e.g. Ali)
+Message = every message in or out, plus connection invites
+Report  = weekly report history
+"""
+
+import secrets
+from datetime import datetime
+
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base, utcnow
+
+# Lead statuses, in pipeline order. Each maps to a GHL pipeline stage.
+NEW = "new"                    # found + scored, not contacted yet
+INVITED = "invited"            # connection request (with note) sent, waiting for accept
+CONTACTED = "contacted"        # first message delivered in a chat
+REPLIED = "replied"            # they wrote back
+INTERESTED = "interested"      # they asked about price/details
+LINK_SENT = "link_sent"        # checkout link sent
+WON = "won"                    # bought
+LOST = "lost"                  # said no / sequence finished without reply
+OPTED_OUT = "opted_out"        # asked us to stop - never contact again
+DISQUALIFIED = "disqualified"  # AI score too low
+
+ACTIVE_CONVERSATION = {REPLIED, INTERESTED, LINK_SENT}
+CLOSED = {WON, LOST, OPTED_OUT, DISQUALIFIED}
+
+# GHL stage key for each status (stage ids live in Client.ghl_stage_ids)
+STATUS_TO_STAGE = {
+    NEW: "new_lead",
+    INVITED: "contacted",
+    CONTACTED: "contacted",
+    REPLIED: "replied",
+    INTERESTED: "interested",
+    LINK_SENT: "link_sent",
+    WON: "won",
+    LOST: "lost",
+    OPTED_OUT: "lost",
+}
+
+# Stage names to create in GHL (used to auto-detect stage ids)
+GHL_STAGE_NAMES = {
+    "new_lead": "New Lead",
+    "contacted": "Contacted",
+    "replied": "Replied",
+    "interested": "Interested",
+    "link_sent": "Link Sent",
+    "won": "Won",
+    "lost": "Lost",
+}
+
+
+class Client(Base):
+    __tablename__ = "clients"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(200), default="")          # weekly report goes here
+    active: Mapped[bool] = mapped_column(Boolean, default=False)
+
+    # What they sell
+    offer: Mapped[str] = mapped_column(Text, default="")                 # description of the program/service
+    price: Mapped[str] = mapped_column(String(100), default="")          # e.g. "$497"
+    checkout_url: Mapped[str] = mapped_column(String(500), default="")
+    ideal_buyer: Mapped[str] = mapped_column(Text, default="")           # who should buy
+    search_keywords: Mapped[str] = mapped_column(Text, default="")       # comma separated LinkedIn searches
+    topic_post_urls: Mapped[str] = mapped_column(Text, default="")       # optional: posts whose engagers are leads
+    voice_samples: Mapped[str] = mapped_column(Text, default="")         # posts/messages written by the client
+    extra_rules: Mapped[str] = mapped_column(Text, default="")           # anything the AI must/mustn't say
+    timezone: Mapped[str] = mapped_column(String(64), default="UTC")
+
+    # LinkedIn (Unipile)
+    unipile_account_id: Mapped[str] = mapped_column(String(200), default="")
+    linkedin_provider_id: Mapped[str] = mapped_column(String(200), default="")  # client's own LinkedIn id
+
+    # GoHighLevel sub-account
+    ghl_location_id: Mapped[str] = mapped_column(String(200), default="")
+    ghl_token: Mapped[str] = mapped_column(String(500), default="")
+    ghl_pipeline_id: Mapped[str] = mapped_column(String(200), default="")
+    ghl_stage_ids: Mapped[dict] = mapped_column(JSON, default=dict)
+
+    # Optional per-client overrides of the global caps (0 = use global)
+    daily_invite_cap: Mapped[int] = mapped_column(Integer, default=0)
+    daily_message_cap: Mapped[int] = mapped_column(Integer, default=0)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+    leads: Mapped[list["Lead"]] = relationship(back_populates="client")
+
+
+class Lead(Base):
+    __tablename__ = "leads"
+    __table_args__ = (UniqueConstraint("client_id", "provider_id", name="uq_lead_client_provider"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    token: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_urlsafe(12))
+
+    provider_id: Mapped[str] = mapped_column(String(200))                # LinkedIn member id (Unipile)
+    public_identifier: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(200), default="")
+    headline: Mapped[str] = mapped_column(Text, default="")
+    location: Mapped[str] = mapped_column(String(200), default="")
+    profile_url: Mapped[str] = mapped_column(String(500), default="")
+    source: Mapped[str] = mapped_column(String(200), default="")         # "search: ai course" / "post: ..."
+    is_connected: Mapped[bool] = mapped_column(Boolean, default=False)   # 1st-degree connection
+
+    score: Mapped[int] = mapped_column(Integer, default=0)
+    score_reason: Mapped[str] = mapped_column(Text, default="")
+    status: Mapped[str] = mapped_column(String(32), default=NEW, index=True)
+    paused: Mapped[bool] = mapped_column(Boolean, default=False)         # client took over manually
+    needs_reply: Mapped[bool] = mapped_column(Boolean, default=False)    # inbound message waiting for an answer
+    needs_human: Mapped[bool] = mapped_column(Boolean, default=False)    # AI escalated to the client
+
+    chat_id: Mapped[str] = mapped_column(String(200), default="")
+    followup_step: Mapped[int] = mapped_column(Integer, default=0)       # how many cold follow-ups sent
+    warm_nudges: Mapped[int] = mapped_column(Integer, default=0)
+    first_contact_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    connected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    link_clicks: Mapped[int] = mapped_column(Integer, default=0)
+
+    ghl_contact_id: Mapped[str] = mapped_column(String(200), default="")
+    ghl_opportunity_id: Mapped[str] = mapped_column(String(200), default="")
+
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
+
+    client: Mapped[Client] = relationship(back_populates="leads")
+    messages: Mapped[list["Message"]] = relationship(back_populates="lead", order_by="Message.id")
+
+
+class Message(Base):
+    __tablename__ = "messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lead_id: Mapped[int] = mapped_column(ForeignKey("leads.id"), index=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    direction: Mapped[str] = mapped_column(String(8))     # "out" or "in"
+    # out: invite | opener | followup | nudge | reply | manual    in: inbound
+    kind: Mapped[str] = mapped_column(String(16))
+    text: Mapped[str] = mapped_column(Text)
+    external_id: Mapped[str | None] = mapped_column(String(200), unique=True, nullable=True)  # webhook dedupe
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    lead: Mapped[Lead] = relationship(back_populates="messages")
+
+
+class Report(Base):
+    __tablename__ = "reports"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
+    period_start: Mapped[datetime] = mapped_column(DateTime)
+    period_end: Mapped[datetime] = mapped_column(DateTime)
+    stats: Mapped[dict] = mapped_column(JSON, default=dict)
+    summary: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
