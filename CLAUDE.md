@@ -60,7 +60,10 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
   link route is unknown (all guesses returned `params/account_id must match ^acc_`). Get the real v2 paths
   from developer.unipile.com or Unipile support before changing calls; don't guess further.
   Alternative: a v1 DSN from Unipile support makes the existing code work.
-- Not deployed yet (Railway planned). Webhooks (Unipile, GHL workflows) need the public URL.
+- ✅ **Deployed on Railway** (app + Postgres, 1 replica, auto-deploys on push to `main`), public URL
+  `https://ai-sales-agent-production-ce351caf.up.railway.app` (`/health` OK, `DRY_RUN=true`). Planned custom
+  domain: `go.dclgo.com`. The owner runs `closer.cli` from their Mac against Railway's `DATABASE_PUBLIC_URL`;
+  never run a second scheduler (local uvicorn) against the production database.
 
 ## Rules for changes
 - Keep all third-party API details inside `linkedin.py` / `crm.py`; the engine must not know HTTP details.
