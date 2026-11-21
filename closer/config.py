@@ -52,12 +52,17 @@ class Settings(BaseSettings):
 
     # --- Email (weekly reports, connect links) via Resend ----------------
     resend_api_key: str = ""
+    alert_email: str = ""            # DCL's email: problems (LinkedIn disconnected, job errors) are sent here
     report_from_email: str = "DCL AI Closer <reports@example.com>"
 
     # --- LinkedIn safety limits (per LinkedIn account, per day) ---------
     daily_invite_cap: int = 20
     daily_message_cap: int = 50      # cold messages: openers + follow-ups
     daily_reply_cap: int = 150       # replies to people who wrote back
+    # Warm-up: a newly connected LinkedIn account starts low and reaches the full caps after WARMUP_DAYS
+    warmup_days: int = 28
+    warmup_start_invites: int = 5
+    warmup_start_messages: int = 10
     work_start_hour: int = 8         # local time of the client
     work_end_hour: int = 19
     work_days: str = "0,1,2,3,4"     # Monday=0 ... Sunday=6

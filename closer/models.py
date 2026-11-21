@@ -94,6 +94,9 @@ class Client(Base):
 
     # LinkedIn (Unipile)
     unipile_account_id: Mapped[str] = mapped_column(String(200), default="")
+    linkedin_status: Mapped[str] = mapped_column(String(32), default="unknown")  # ok | disconnected | unknown
+    linkedin_status_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    linkedin_connected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)  # warm-up starts here
     linkedin_provider_id: Mapped[str] = mapped_column(String(200), default="")  # client's own LinkedIn id
 
     # GoHighLevel sub-account
@@ -106,6 +109,9 @@ class Client(Base):
     # Optional per-client overrides of the global caps (0 = use global)
     daily_invite_cap: Mapped[int] = mapped_column(Integer, default=0)
     daily_message_cap: Mapped[int] = mapped_column(Integer, default=0)
+
+    last_error: Mapped[str] = mapped_column(Text, default="")
+    last_error_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
@@ -120,7 +126,7 @@ class Lead(Base):
     client_id: Mapped[int] = mapped_column(ForeignKey("clients.id"), index=True)
     token: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_urlsafe(12))
 
-    channel: Mapped[str] = mapped_column(String(16), default="linkedin")  # linkedin | instagram | email
+    channel: Mapped[str] = mapped_column(String(16), default="linkedin")  # linkedin | instagram | facebook | email
     provider_id: Mapped[str] = mapped_column(String(200))                # LinkedIn member id, or "ghl:<contact id>"
     public_identifier: Mapped[str] = mapped_column(String(200), default="")
     name: Mapped[str] = mapped_column(String(200), default="")
@@ -188,3 +194,14 @@ class Report(Base):
     stats: Mapped[dict] = mapped_column(JSON, default=dict)
     summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+
+
+class Alert(Base):
+    """Remembers when an alert was last sent, so the same problem doesn't email every 5 minutes."""
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    key: Mapped[str] = mapped_column(String(300), unique=True)
+    last_sent_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    count: Mapped[int] = mapped_column(Integer, default=1)

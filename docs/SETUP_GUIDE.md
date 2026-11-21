@@ -64,14 +64,15 @@ In your GHL agency account, create a sub-account called "DCL Template" and set u
    | Contact tag added → `hot-lead` | (no webhook) notify the client: "Hot lead!" |
    | **Customer replied** → channel **Instagram** | `YOUR_URL/webhooks/ghl?event=inbound&channel=instagram&secret=YOUR_WEBHOOK_SECRET` |
    | **Customer replied** → channel **Email** | `YOUR_URL/webhooks/ghl?event=inbound&channel=email&secret=YOUR_WEBHOOK_SECRET` |
+   | **Customer replied** → channel **Facebook** | `YOUR_URL/webhooks/ghl?event=inbound&channel=facebook&secret=YOUR_WEBHOOK_SECRET` |
 
-   For the two **Customer replied** workflows, add in the webhook's **Custom Data**:
+   For the **Customer replied** workflows, add in the webhook's **Custom Data**:
    `message` = the message body field (`{{message.body}}`). This is how the AI Closer answers on
-   **Instagram and email**: GHL receives the message, sends it to the server, Claude writes the reply in the
+   **Instagram, Facebook Messenger and email**: GHL receives the message, sends it to the server, Claude writes the reply in the
    client's voice, and the server sends it back through GHL on the same channel (usually within a minute).
    Instagram and email must be connected in the client's sub-account (Settings → Integrations).
-   Instagram only allows replies within 24 hours of the person's last message, so the AI doesn't send
-   check-ins there.
+   Instagram and Facebook only allow business replies within 24 hours of the person's last message, so the AI
+   doesn't send check-ins there, and a late reply goes to the client (tag `needs-human`) instead.
 
 4. Save it as a **Snapshot** (Settings → Snapshots). Every new client gets this snapshot, so the setup
    is done in a few clicks.

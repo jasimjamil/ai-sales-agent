@@ -87,12 +87,34 @@ def sent_today(session, client: Client, kinds: tuple[str, ...], now_utc: datetim
     return session.execute(q).scalar_one()
 
 
+def warmup_day(client: Client, now_utc: datetime | None = None) -> int | None:
+    """Days since the LinkedIn account started working for us (None = not started)."""
+    start = client.linkedin_connected_at or client.live_since
+    if start is None:
+        return None
+    now = (now_utc or datetime.now(timezone.utc)).replace(tzinfo=None)
+    return max(0, (now - start).days)
+
+
+def _warmed_up(full: int, start: int, client: Client) -> int:
+    """New LinkedIn accounts start low and rise in a straight line to the full cap over WARMUP_DAYS.
+    Sudden jumps in activity are what get accounts restricted."""
+    s = get_settings()
+    day = warmup_day(client)
+    if day is None or s.warmup_days <= 0 or day >= s.warmup_days:
+        return full
+    start = min(start, full)
+    return start + int((full - start) * day / s.warmup_days)
+
+
 def invite_cap(client: Client) -> int:
-    return client.daily_invite_cap or get_settings().daily_invite_cap
+    s = get_settings()
+    return _warmed_up(client.daily_invite_cap or s.daily_invite_cap, s.warmup_start_invites, client)
 
 
 def message_cap(client: Client) -> int:
-    return client.daily_message_cap or get_settings().daily_message_cap
+    s = get_settings()
+    return _warmed_up(client.daily_message_cap or s.daily_message_cap, s.warmup_start_messages, client)
 
 
 def remaining_invites(session, client: Client, now_utc=None) -> int:

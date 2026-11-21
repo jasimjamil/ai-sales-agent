@@ -219,14 +219,15 @@ class GHLClient:
         self._request("POST", f"/contacts/{lead.ghl_contact_id}/notes", json={"body": body[:5000]})
 
     def send_message(self, lead: Lead, text: str, channel: str, subject: str = "") -> str:
-        """Reply on Instagram or email through GHL Conversations (the client's connected channels)."""
+        """Reply on Instagram, Facebook Messenger or email through GHL Conversations (the client's channels)."""
         if self._skip(f"send {channel} message to {lead.name}") or not lead.ghl_contact_id:
             return ""
         if channel == "email":
             body = {"type": "Email", "contactId": lead.ghl_contact_id, "subject": subject or "Re: your message",
                     "html": text.replace("\n", "<br>"), "message": text}
         else:
-            body = {"type": "IG", "contactId": lead.ghl_contact_id, "message": text}
+            ghl_type = {"instagram": "IG", "facebook": "FB"}.get(channel, "IG")
+            body = {"type": ghl_type, "contactId": lead.ghl_contact_id, "message": text}
         data = self._request("POST", "/conversations/messages", json=body)
         return data.get("messageId") or data.get("id") or ""
 

@@ -32,6 +32,15 @@ class LinkedInError(Exception):
     pass
 
 
+class AccountDisconnected(LinkedInError):
+    """The client's LinkedIn session ended (password change, security check, logged out).
+    The client must reconnect through their Connect LinkedIn link."""
+
+
+DISCONNECT_HINTS = ("disconnected", "credentials", "checkpoint", "reconnect", "session expired", "invalid_session",
+                    "account_restricted", "restricted")
+
+
 def _normalize_person(item: dict, source: str, source_type: str, signal: str = "") -> dict | None:
     """Turn a Unipile person object into our standard profile dict."""
     if not isinstance(item, dict):
@@ -100,7 +109,10 @@ class UnipileClient:
         except httpx.HTTPError as e:
             raise LinkedInError(f"Unipile connection error: {e}") from e
         if r.status_code >= 400:
-            raise LinkedInError(f"Unipile {method} {path} -> {r.status_code}: {r.text[:300]}")
+            message = f"Unipile {method} {path} -> {r.status_code}: {r.text[:300]}"
+            if any(hint in r.text.lower() for hint in DISCONNECT_HINTS):
+                raise AccountDisconnected(message)
+            raise LinkedInError(message)
         return r.json() if r.content else {}
 
     # ----- lead sources (reading - safe in DRY_RUN) --------------------------

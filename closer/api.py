@@ -124,12 +124,23 @@ async def unipile_webhook(request: Request, background: BackgroundTasks):
         accepted = engine.handle_accepted(payload.get("account_id", ""), provider_id)
         return {"ok": True, "matched": accepted}
 
+    # Account health (Unipile "account status" webhook): LinkedIn logged out / back OK
+    status_info = payload.get("AccountStatus") or payload.get("account_status")
+    if isinstance(status_info, dict) and status_info.get("account_id"):
+        message = str(status_info.get("message") or status_info.get("status") or "").upper()
+        if message in ("OK", "CREATION_SUCCESS", "RECONNECTED", "SYNC_SUCCESS"):
+            engine.set_linkedin_status_by_account(status_info["account_id"], "ok")
+        elif message in ("CREDENTIALS", "ERROR", "STOPPED", "DELETED", "DISCONNECTED"):
+            engine.set_linkedin_status_by_account(status_info["account_id"], "disconnected", f"Unipile: {message}")
+        return {"ok": True, "account_status": message}
+
     # Hosted auth: a client finished connecting LinkedIn. "name" carries our client id.
     if payload.get("status") in ("CREATION_SUCCESS", "RECONNECTED") and payload.get("account_id"):
         with session_scope() as session:
             client = session.get(Client, int(payload.get("name", 0) or 0))
             if client:
                 client.unipile_account_id = payload["account_id"]
+                engine.set_linkedin_status(client, "ok")
                 log.info("Client %s connected LinkedIn account %s", client.id, payload["account_id"])
         return {"ok": True}
 

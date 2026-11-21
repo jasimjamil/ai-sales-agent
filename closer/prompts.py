@@ -146,6 +146,7 @@ Current stage: {status}
 CHANNEL_RULES = {
     "linkedin": "LinkedIn message: 1-4 short sentences.",
     "instagram": "Instagram DM: 1-3 short, casual sentences.",
+    "facebook": "Facebook Messenger: 1-3 short, friendly sentences.",
     "email": "Email: a short greeting, 2-5 sentences, and the client's first name as sign-off. No subject line.",
 }
 

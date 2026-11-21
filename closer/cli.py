@@ -17,6 +17,7 @@
     python -m closer.cli buyer-list 1              # build the Day-1 Buyer List (300 leads) now
     python -m closer.cli preview 1 --out preview.md   # sample AI messages to check/show the client
     python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
+    python -m closer.cli status                    # health of every client: LinkedIn, warm-up, today, errors
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
@@ -46,6 +47,7 @@ def main(argv=None):
     a.add_argument("--activate", action="store_true")
     sub.add_parser("list-clients")
     sub.add_parser("guarantee")
+    sub.add_parser("status")
     sub.add_parser("linkedin-test")
     gp = sub.add_parser("ghl-pipeline")
     gp.add_argument("client_id", type=int)
@@ -109,6 +111,8 @@ def main(argv=None):
                 if c.buyer_list_ordered and not c.buyer_list_done_at:
                     print("Day-1 Buyer List ordered: it will be built within the hour (or run: buyer-list",
                           f"{c.id})")
+    elif args.cmd == "status":
+        return _status()
     elif args.cmd == "preview":
         return _preview(args.client_id, args.count, args.out)
     elif args.cmd == "buyer-list":
@@ -249,6 +253,9 @@ def main(argv=None):
         with session_scope() as s:
             c = s.get(Client, args.client_id)
             c.unipile_account_id = acc["id"]
+            c.linkedin_status, c.linkedin_status_at = "ok", utcnow()
+            if c.linkedin_connected_at is None:
+                c.linkedin_connected_at = utcnow()  # warm-up starts today
             if acc["provider_id"]:
                 c.linkedin_provider_id = acc["provider_id"]
             print(f"{c.name}: LinkedIn connected (account {acc['id']}"
@@ -282,11 +289,61 @@ def main(argv=None):
                 elif col_type is int:
                     value = int(value)
                 setattr(c, field, value)
+                if field == "unipile_account_id" and value:
+                    c.linkedin_status, c.linkedin_status_at = "ok", utcnow()
+                    c.linkedin_connected_at = c.linkedin_connected_at or utcnow()  # warm-up starts today
                 print(f"{c.name}: {field} saved")
     elif args.cmd == "stats":
         e = Engine()
         with session_scope() as s:
             print(json.dumps(e.client_stats(s, s.get(Client, args.client_id)), indent=2))
+    return 0
+
+
+def _status() -> int:
+    """One screen to see if every client's AI is healthy."""
+    from sqlalchemy import func
+
+    from . import safety
+    from .models import CLOSED, INTERESTED, LINK_SENT, NEW, Message
+
+    def ago(dt):
+        if not dt:
+            return ""
+        hours = (utcnow() - dt).total_seconds() / 3600
+        return f"{int(hours)}h ago" if hours < 48 else f"{int(hours / 24)}d ago"
+
+    with session_scope() as s:
+        clients = s.execute(select(Client).order_by(Client.id)).scalars().all()
+        if not clients:
+            print("No clients yet.")
+            return 0
+        for c in clients:
+            def count(model, *conds):
+                return s.execute(select(func.count(model.id)).where(*conds)).scalar_one()
+
+            day_start = utcnow().replace(hour=0, minute=0, second=0, microsecond=0)
+            li = {"ok": "connected", "disconnected": "DISCONNECTED - send reconnect link",
+                  "unknown": "connected" if c.unipile_account_id else "not connected"}[c.linkedin_status or "unknown"]
+            if not c.unipile_account_id:
+                li = "not connected"
+            warm = safety.warmup_day(c)
+            warm_txt = "" if warm is None else (f" (warm-up day {warm}/{get_settings().warmup_days})"
+                                                if warm < get_settings().warmup_days else "")
+            print(f"[{c.id}] {c.name}  -  {'ACTIVE' if c.active else 'inactive'}")
+            print(f"     LinkedIn:   {li}")
+            print(f"     GHL:        {'connected' if c.ghl_token and c.ghl_location_id else 'not connected'}"
+                  f"{'' if c.ghl_stage_ids else ' (pipeline not linked)'}")
+            print(f"     Today:      invites {safety.sent_today(s, c, ('invite',))}/{safety.invite_cap(c)}, "
+                  f"messages {safety.sent_today(s, c, safety.COLD_KINDS)}/{safety.message_cap(c)}"
+                  f"{warm_txt}, replies in {count(Message, Message.client_id == c.id, Message.direction == 'in', Message.created_at >= day_start)}")
+            print(f"     Leads:      {count(Lead, Lead.client_id == c.id, Lead.status == NEW)} waiting, "
+                  f"{count(Lead, Lead.client_id == c.id, Lead.status.in_((INTERESTED, LINK_SENT)))} hot, "
+                  f"{count(Lead, Lead.client_id == c.id, Lead.needs_human.is_(True), Lead.status.notin_(CLOSED))} need a human, "
+                  f"{count(Lead, Lead.client_id == c.id, Lead.status == 'won')} won")
+            if c.last_error:
+                print(f"     Last error: {ago(c.last_error_at)} - {c.last_error[:160]}")
+            print()
     return 0
 
 

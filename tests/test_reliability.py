@@ -1,0 +1,161 @@
+"""Things that keep clients happy: warm-up, quality guard, disconnect alerts, Facebook, status."""
+
+from datetime import timedelta
+
+from fastapi.testclient import TestClient
+
+from closer import api, quality, safety
+from closer.brain import FakeBrain
+from closer.db import session_scope, utcnow
+from closer.engine import Engine, InboundMessage
+from closer.linkedin import AccountDisconnected
+from closer.models import Alert, Client, Lead
+from tests.conftest import FakeCRM
+from tests.test_business_features import SendingCRM
+from tests.test_lead_finding import FakeLinkedIn
+
+
+# ---------------------------------------------------------------- warm-up
+def test_warm_up_ramps_caps_over_four_weeks():
+    c = Client(name="x")
+    assert safety.invite_cap(c) == 20  # not started yet: full caps (nothing runs anyway)
+    c.linkedin_connected_at = utcnow()
+    assert (safety.invite_cap(c), safety.message_cap(c)) == (5, 10)
+    c.linkedin_connected_at = utcnow() - timedelta(days=14)
+    assert (safety.invite_cap(c), safety.message_cap(c)) == (12, 30)
+    c.linkedin_connected_at = utcnow() - timedelta(days=40)
+    assert (safety.invite_cap(c), safety.message_cap(c)) == (20, 50)
+
+
+# ---------------------------------------------------------------- quality guard
+def test_quality_check_catches_embarrassing_messages():
+    ok = quality.check_message("Hi Ali, saw your post about AI. What's hardest for you?", lead_name="Ali Khan")
+    assert ok == []
+    assert quality.check_message("Hi [Name], great post!", lead_name="Ali")
+    assert any("greets" in p for p in quality.check_message("Hi Sarah, hello!", lead_name="Ali Khan"))
+    assert any("link" in p for p in quality.check_message("See https://evil.example.com", lead_name="Ali"))
+    assert any("as an ai" in p for p in quality.check_message("As an AI I think...", lead_name="Ali"))
+    assert any("limit" in p for p in quality.check_message("x" * 301, kind="invite"))
+    assert any("repeats" in p for p in quality.check_message("Same text", previous=["same text"]))
+    assert quality.check_message("Details: https://closer.test/go/abc", allowed_link="https://closer.test/go/abc") == []
+
+
+class BadThenGoodBrain(FakeBrain):
+    def __init__(self, bad_times):
+        self.bad_times = bad_times
+        self.feedback_seen = []
+
+    def write_opener(self, client, lead, as_invite_note, feedback=""):
+        self.feedback_seen.append(feedback)
+        if self.bad_times > 0:
+            self.bad_times -= 1
+            return "Hi [First Name], quick question for you!"
+        return super().write_opener(client, lead, as_invite_note)
+
+
+def _client_with_leads(engine):
+    with session_scope() as s:
+        c = Client(name="Sara", active=True, offer="AI course", ideal_buyer="managers learning AI",
+                   search_keywords="AI manager", unipile_account_id="acc-1")
+        s.add(c)
+        s.flush()
+        cid = c.id
+    engine.find_leads(cid)
+    return cid
+
+
+def test_bad_draft_is_rewritten_with_feedback():
+    brain = BadThenGoodBrain(bad_times=1)
+    engine = Engine(brain=brain, linkedin=FakeLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    cid = _client_with_leads(engine)
+    assert engine.send_outreach(cid, max_sends=1, pace=False) == 1
+    assert "placeholder" in brain.feedback_seen[1]  # second attempt was told what was wrong
+
+
+def test_draft_that_stays_bad_is_never_sent():
+    engine = Engine(brain=BadThenGoodBrain(bad_times=99), linkedin=FakeLinkedIn(), crm_factory=FakeCRM,
+                    sleep=lambda _: None)
+    cid = _client_with_leads(engine)
+    assert engine.send_outreach(cid, max_sends=1, pace=False) == 0
+    with session_scope() as s:
+        held = s.query(Lead).filter(Lead.needs_human.is_(True)).all()
+        assert held and all(m.direction != "out" for lead in held for m in lead.messages)
+    assert any(c[0] == "note" and "held back" in c[2] for c in FakeCRM.calls)
+
+
+# ---------------------------------------------------------------- LinkedIn disconnected
+class DisconnectingLinkedIn(FakeLinkedIn):
+    def search_posts(self, account_id, keywords, limit=10):
+        raise AccountDisconnected("Unipile -> 401: account disconnected, credentials required")
+
+
+def test_disconnect_pauses_linkedin_and_alerts_once():
+    engine = Engine(linkedin=DisconnectingLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        c = Client(name="Sara", active=True, search_keywords="AI", unipile_account_id="acc-1", email="s@x.com")
+        s.add(c)
+        s.flush()
+        cid = c.id
+    engine.find_leads(cid)
+    with session_scope() as s:
+        c = s.get(Client, cid)
+        assert c.linkedin_status == "disconnected" and "LinkedIn disconnected" in c.last_error
+        assert s.query(Alert).filter(Alert.key == f"linkedin-disconnected:{cid}").count() == 1
+    assert engine.find_leads(cid)["skipped"] == "LinkedIn not connected"
+    assert engine.send_outreach(cid, pace=False) == 0
+
+
+def test_account_status_webhook_reconnects(engine, client_id):
+    with session_scope() as s:
+        s.get(Client, client_id).linkedin_status = "disconnected"
+    api._engine = engine
+    c = TestClient(api.app)
+    r = c.post("/webhooks/unipile?secret=test-secret", json={"AccountStatus": {"account_id": "acc-1", "message": "OK"}})
+    assert r.json()["account_status"] == "OK"
+    with session_scope() as s:
+        cl = s.get(Client, client_id)
+        assert cl.linkedin_status == "ok" and cl.linkedin_connected_at is not None
+
+
+def test_reply_waits_while_disconnected(engine, client_id):
+    engine.find_leads(client_id)
+    with session_scope() as s:
+        lead = s.query(Lead).filter(Lead.status == "new").first()
+        lead.status, lead.chat_id = "contacted", "chat-9"
+        pid = lead.provider_id
+    lid, mid = engine.handle_inbound(InboundMessage("acc-1", "chat-9", pid, "hi", "w1"))
+    with session_scope() as s:
+        s.get(Client, client_id).linkedin_status = "disconnected"
+    assert engine.respond_to_lead(lid, mid, delay=False) == "queued_disconnected"
+
+
+def test_job_errors_are_recorded(engine, client_id):
+    engine.record_error(client_id, "find_leads", RuntimeError("boom"))
+    with session_scope() as s:
+        assert "boom" in s.get(Client, client_id).last_error
+
+
+# ---------------------------------------------------------------- Facebook Messenger
+def test_facebook_messenger_reply_and_24h_window(client_id):
+    SendingCRM.sent = []
+    engine = Engine(crm_factory=SendingCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        s.get(Client, client_id).ghl_location_id = "loc-fb"
+    lid, mid = engine.handle_ghl_inbound("loc-fb", "fb-1", "How much is the course?", "facebook", "Omar")
+    assert engine.respond_to_lead(lid, mid, delay=False).startswith("replied")
+    assert SendingCRM.sent[-1][0] == "facebook"
+    # A reply that would go out more than 24h after their message is handed to the client instead
+    lid2, mid2 = engine.handle_ghl_inbound("loc-fb", "fb-2", "hello?", "facebook", "Lina")
+    with session_scope() as s:
+        s.get(Lead, lid2).last_inbound_at = utcnow() - timedelta(hours=30)
+    assert engine.respond_to_lead(lid2, mid2, delay=False) == "escalated_window"
+
+
+# ---------------------------------------------------------------- status
+def test_status_command_runs(client_id, capsys):
+    from closer import cli
+
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "Sara Ahmed" in out and "LinkedIn:" in out and "Today:" in out
+

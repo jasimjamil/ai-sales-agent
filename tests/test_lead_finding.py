@@ -36,6 +36,16 @@ class FakeLinkedIn:
         page = int(cursor or 0)
         return [person(f"kw{page}-{i}", "Manager exploring AI") for i in range(3)], str(page + 1)
 
+    def send_invite(self, account_id, provider_id, note=""):
+        self.sent = getattr(self, "sent", []) + [("invite", provider_id, note)]
+
+    def start_chat(self, account_id, provider_id, text):
+        self.sent = getattr(self, "sent", []) + [("chat", provider_id, text)]
+        return f"chat-{provider_id}"
+
+    def send_message(self, account_id, chat_id, text):
+        self.sent = getattr(self, "sent", []) + [("message", chat_id, text)]
+
     def get_profile(self, account_id, identifier):
         self.profile_reads += 1
         return {"about": "Leads a team of 12, wants to save time with AI", "headline": "", "location": "", "is_connected": False}

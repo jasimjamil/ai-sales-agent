@@ -25,8 +25,9 @@ def _for_each_client(engine: Engine, fn_name: str, **kwargs):
     for client_id in engine.active_client_ids():
         try:
             getattr(engine, fn_name)(client_id, **kwargs)
-        except Exception:  # noqa: BLE001 - one client's problem must not stop the others
+        except Exception as e:  # noqa: BLE001 - one client's problem must not stop the others
             log.exception("Job %s failed for client %s", fn_name, client_id)
+            engine.record_error(client_id, fn_name, e)
 
 
 def _pending_buyer_list(client_id: int) -> bool:
@@ -46,8 +47,9 @@ def daily_lead_finding(engine: Engine):
                 engine.build_buyer_list(client_id)
             else:
                 engine.find_leads(client_id)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
             log.exception("Lead finding failed for client %s", client_id)
+            engine.record_error(client_id, "find_leads", e)
 
 
 def pending_buyer_lists(engine: Engine):
@@ -56,8 +58,9 @@ def pending_buyer_lists(engine: Engine):
         if _pending_buyer_list(client_id):
             try:
                 engine.build_buyer_list(client_id)
-            except Exception:  # noqa: BLE001
+            except Exception as e:  # noqa: BLE001
                 log.exception("Buyer list failed for client %s", client_id)
+                engine.record_error(client_id, "build_buyer_list", e)
 
 
 def outreach_per_hour() -> int:

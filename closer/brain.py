@@ -59,6 +59,11 @@ class BrainError(Exception):
     """Claude could not produce a usable answer (refusal, truncation, API error)."""
 
 
+def _fix(feedback: str) -> str:
+    """Appended when a draft failed the quality check (see quality.py)."""
+    return f"\n\nYour previous draft was rejected by the quality check: {feedback}\nWrite it again." if feedback else ""
+
+
 def format_history(lead: Lead, client: Client, limit: int = 20) -> str:
     lines = []
     convo = [m for m in lead.messages if m.direction in ("in", "out") and m.text]
@@ -115,7 +120,7 @@ class ClaudeBrain:
         out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text), ScoreBatch, effort="low", max_tokens=8000)
         return {s.profile_id: s for s in out.scores}
 
-    def write_opener(self, client: Client, lead: Lead, as_invite_note: bool) -> str:
+    def write_opener(self, client: Client, lead: Lead, as_invite_note: bool, feedback: str = "") -> str:
         length_rule = (
             "This goes in a LinkedIn connection request note: MAXIMUM 280 characters."
             if as_invite_note
@@ -126,27 +131,27 @@ class ClaudeBrain:
             about=lead.about or "-", source=lead.source, signal=lead.intent_signal or "none",
             angle=lead.angle or "none",
         )
-        return self._ask(client, task, WrittenMessage).message.strip()
+        return self._ask(client, task + _fix(feedback), WrittenMessage).message.strip()
 
-    def write_followup(self, client: Client, lead: Lead, step: int, total: int, days: int) -> str:
+    def write_followup(self, client: Client, lead: Lead, step: int, total: int, days: int, feedback: str = "") -> str:
         rule = prompts.FOLLOWUP_LAST_RULE if step == total else prompts.FOLLOWUP_MIDDLE_RULE
         task = prompts.FOLLOWUP_TASK.format(
             step=step, total=total, days=days, stage_rule=rule, name=lead.name, headline=lead.headline,
             history=format_history(lead, client),
         )
-        return self._ask(client, task, WrittenMessage).message.strip()
+        return self._ask(client, task + _fix(feedback), WrittenMessage).message.strip()
 
-    def write_nudge(self, client: Client, lead: Lead, days: int) -> str:
+    def write_nudge(self, client: Client, lead: Lead, days: int, feedback: str = "") -> str:
         task = prompts.NUDGE_TASK.format(days=days, name=lead.name, headline=lead.headline, history=format_history(lead, client))
-        return self._ask(client, task, WrittenMessage).message.strip()
+        return self._ask(client, task + _fix(feedback), WrittenMessage).message.strip()
 
-    def decide_reply(self, client: Client, lead: Lead) -> ReplyDecision:
+    def decide_reply(self, client: Client, lead: Lead, feedback: str = "") -> ReplyDecision:
         channel = lead.channel or "linkedin"
         task = prompts.REPLY_TASK.format(
             name=lead.name, headline=lead.headline, status=lead.status, history=format_history(lead, client),
             channel=channel, channel_rule=prompts.CHANNEL_RULES.get(channel, prompts.CHANNEL_RULES["linkedin"]),
         )
-        return self._ask(client, task, ReplyDecision, effort="medium")
+        return self._ask(client, task + _fix(feedback), ReplyDecision, effort="medium")
 
     def sample_leads(self, client: Client, count: int) -> list[SampleLead]:
         out: SampleLeads = self._ask(client, prompts.SAMPLE_LEADS_TASK.format(count=count), SampleLeads, effort="low")
@@ -174,7 +179,7 @@ class FakeBrain:
                                          reason="keyword match" if fit > 5 else "weak match", angle=angle)
         return out
 
-    def write_opener(self, client, lead, as_invite_note):
+    def write_opener(self, client, lead, as_invite_note, feedback=""):
         first = (lead.name or "there").split()[0]
         if lead.source_type in ("post_comment", "post_author"):
             return f"Hi {first}, saw your comment about this topic - really relatable. What's been the hardest part so far?"
@@ -182,16 +187,16 @@ class FakeBrain:
             return f"Hi {first}, looks like we follow the same conversations about this. How are you finding it so far?"
         return f"Hi {first}, saw your work as {lead.headline[:60]}. Curious - what's your biggest challenge with this right now?"
 
-    def write_followup(self, client, lead, step, total, days):
+    def write_followup(self, client, lead, step, total, days, feedback=""):
         first = (lead.name or "there").split()[0]
         if step == total:
             return f"Last note from me, {first}: if you ever want to look at the program, it's here: {prompts.CHECKOUT_PLACEHOLDER}"
         return f"Hi {first}, quick follow-up #{step} - happy to share a tip if useful?"
 
-    def write_nudge(self, client, lead, days):
+    def write_nudge(self, client, lead, days, feedback=""):
         return "Just checking in - any other questions I can answer?"
 
-    def decide_reply(self, client, lead):
+    def decide_reply(self, client, lead, feedback=""):
         last_in = next((m.text for m in reversed(lead.messages) if m.direction == "in"), "").lower()
         if any(w in last_in for w in ("bot", " ai", "robot", "automated")):
             return ReplyDecision(intent="asked_if_ai", reply="", include_checkout_link=False, needs_human=True,

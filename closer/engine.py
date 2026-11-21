@@ -23,12 +23,12 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import safety
+from . import alerts, quality, safety
 from .brain import BrainError, get_brain
 from .config import get_settings
-from .crm import CRMError, GHLClient, safe
+from .crm import CRMError, GHLClient, dcl_note, safe
 from .db import session_scope, utcnow
-from .linkedin import LinkedInError, UnipileClient, social_id_from_url
+from .linkedin import AccountDisconnected, LinkedInError, UnipileClient, social_id_from_url
 from .models import (
     ACTIVE_CONVERSATION,
     CLOSED,
@@ -61,6 +61,14 @@ def _split(text: str | None, sep: str = ",") -> list[str]:
 
 # Higher number = further down the pipeline. Status never moves backwards automatically.
 STAGE_RANK = {NEW: 0, INVITED: 1, CONTACTED: 2, REPLIED: 3, INTERESTED: 4, LINK_SENT: 5, WON: 6}
+
+
+class QualityFailed(Exception):
+    """An AI draft still failed the quality check after one rewrite."""
+
+    def __init__(self, text: str, problems: list[str]):
+        super().__init__("; ".join(problems))
+        self.text, self.problems = text, problems
 
 
 class SendFailed(LinkedInError):
@@ -119,10 +127,82 @@ class Engine:
         session.flush()
         return msg
 
+    # ---------------------------------------------------------- health + alerts
+    def _note_li_error(self, client: Client, error: Exception):
+        if isinstance(error, AccountDisconnected) and client.linkedin_status != "disconnected":
+            self.set_linkedin_status(client, "disconnected", str(error))
+
+    def set_linkedin_status(self, client: Client, status: str, reason: str = ""):
+        """ok / disconnected. Going 'disconnected' alerts DCL and emails the client their reconnect link."""
+        previous = client.linkedin_status
+        client.linkedin_status = status
+        client.linkedin_status_at = utcnow()
+        if status == "ok" and client.linkedin_connected_at is None:
+            client.linkedin_connected_at = utcnow()  # warm-up starts now
+        if status == "disconnected" and previous != "disconnected":
+            link = f"{self.settings.public_base_url.rstrip('/')}/connect/{client.public_token}"
+            client.last_error, client.last_error_at = f"LinkedIn disconnected: {reason[:300]}", utcnow()
+            alerts.notify(
+                f"linkedin-disconnected:{client.id}",
+                "Action needed: reconnect your LinkedIn to keep your AI Closer running",
+                f"Hi {client.name},\n\nLinkedIn logged your AI Closer out (this happens after a password change "
+                f"or a security check). Your leads are safe, but the AI is paused on LinkedIn until you reconnect "
+                f"- it takes 1 minute:\n{link}\n\n- DCL AI Closer",
+                client_email=client.email, every_hours=24)
+            safe(dcl_note, client.dcl_contact_id, f"⚠️ LinkedIn disconnected for this client. Reconnect link: {link}")
+        log.info("LinkedIn status client=%s %s -> %s", client.id, previous, status)
+
+    def set_linkedin_status_by_account(self, account_id: str, status: str, reason: str = "") -> bool:
+        with session_scope() as session:
+            client = session.execute(select(Client).where(Client.unipile_account_id == account_id)).scalar_one_or_none()
+            if not client:
+                return False
+            self.set_linkedin_status(client, status, reason)
+            return True
+
+    def record_error(self, client_id: int, what: str, error: Exception | str):
+        """A job failed for a client: save it (status command) and alert DCL (max every 6 hours)."""
+        text = f"{what}: {error}"
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if client:
+                client.last_error, client.last_error_at = text[:2000], utcnow()
+                name = client.name
+            else:
+                name = f"client {client_id}"
+        alerts.notify(f"job-error:{what}:{client_id}", f"DCL AI Closer: {what} failed for {name}", text)
+
+    @staticmethod
+    def linkedin_ready(client: Client) -> bool:
+        return bool(client.unipile_account_id) and client.linkedin_status != "disconnected"
+
+    def _checked(self, lead: Lead, channel: str, kind: str, write, force_link: bool = False) -> str:
+        """Write with the AI, then check with quality.py. One rewrite with the problems explained.
+        `write(feedback)` returns the raw text. Raises QualityFailed if it still isn't good enough."""
+        previous = [m.text for m in lead.messages if m.direction == "out"]
+        feedback, text, problems = "", "", []
+        for _ in range(2):
+            text = self.fill_link(write(feedback).strip(), lead, force=force_link)
+            problems = quality.check_message(text, lead_name=lead.name, channel=channel, kind=kind,
+                                             allowed_link=self.tracking_link(lead), previous=previous)
+            if not problems:
+                return text
+            feedback = "; ".join(problems)
+            log.info("Quality check failed for lead %s (%s): %s", lead.id, kind, feedback)
+        raise QualityFailed(text, problems)
+
+    def _hold_for_human(self, lead: Lead, crm, text: str, reason: str, what: str):
+        """Don't send; hand the conversation to the client with the draft as a suggestion."""
+        lead.needs_human = True
+        lead.needs_reply = False
+        safe(crm.add_tags, lead, ["needs-human"])
+        safe(crm.add_note, lead, f"The AI held back a {what} ({reason}). Please reply personally."
+                                 + (f"\n\nSuggested text you can edit:\n{text}" if text else ""))
+
     def _send_chat(self, client: Client, lead: Lead, text: str):
         """Send a message on the lead's channel. LinkedIn: existing chat or a new chat with a
         1st-degree connection. Instagram/email: through GHL Conversations."""
-        if lead.channel in ("instagram", "email"):
+        if lead.channel in ("instagram", "facebook", "email"):
             try:
                 self.crm_factory(client).send_message(lead, text, lead.channel,
                                                       subject=f"Re: {client.program_name or 'your message'}")
@@ -157,7 +237,12 @@ class Engine:
         keywords = _split(client.search_keywords)
         used_posts = set(state.get("used_posts", []))
 
+        def stopped() -> bool:
+            return client.linkedin_status == "disconnected"
+
         def mine_post(social_id: str, label: str):
+            if stopped():
+                return
             used_posts.add(social_id)
             try:
                 for p in self.li.post_comments(acc, social_id, label):
@@ -166,14 +251,18 @@ class Engine:
                     for p in self.li.post_reactions(acc, social_id, label):
                         add(p)
             except LinkedInError as e:
+                self._note_li_error(client, e)
                 log.warning("Reading post %s failed: %s", social_id, e)
 
         # A) Recent posts about the topic: authors + commenters + likers (people interested RIGHT NOW)
         if s.use_post_search:
             for kw in keywords:
+                if stopped():
+                    break
                 try:
                     posts = self.li.search_posts(acc, kw, limit=s.posts_per_keyword)
                 except LinkedInError as e:
+                    self._note_li_error(client, e)
                     log.warning("Post search '%s' failed: %s", kw, e)
                     continue
                 for post in posts:
@@ -192,6 +281,7 @@ class Engine:
             try:
                 posts = self.li.creator_posts(acc, creator, limit=s.creator_posts_per_day)
             except LinkedInError as e:
+                self._note_li_error(client, e)
                 log.warning("Creator %s failed: %s", creator, e)
                 continue
             for post in posts:
@@ -205,9 +295,12 @@ class Engine:
         # E) Keyword people searches, next page each day
         searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
         for key, kwargs in searches:
+            if stopped():
+                break
             try:
                 people, next_cursor = self.li.search_people(acc, limit=s.search_page_size, cursor=cursors.get(key), **kwargs)
             except LinkedInError as e:
+                self._note_li_error(client, e)
                 log.warning("Search %s failed: %s", key, e)
                 continue
             cursors[key] = next_cursor  # None = reached the end -> starts again from page 1 next time
@@ -224,6 +317,10 @@ class Engine:
             if not client or not client.active:
                 return stats
             crm = self.crm_factory(client)
+
+            if not self.linkedin_ready(client):
+                stats["skipped"] = "LinkedIn not connected"
+                return stats
 
             # Don't over-collect: if enough good leads are already waiting, save searches and AI cost.
             waiting = session.execute(select(func.count(Lead.id)).where(
@@ -258,6 +355,7 @@ class Engine:
                 try:
                     full = self.li.get_profile(client.unipile_account_id, p.get("public_identifier") or p["id"])
                 except LinkedInError as e:
+                    self._note_li_error(client, e)
                     log.debug("Profile read failed for %s: %s", p["id"], e)
                     continue
                 if full:
@@ -331,9 +429,9 @@ class Engine:
 
     def handle_ghl_inbound(self, location_id: str, contact_id: str, text: str, channel: str,
                            name: str = "", message_id: str = "") -> tuple[int | None, int | None]:
-        """Someone wrote to the client on Instagram or email (GHL workflow webhook).
+        """Someone wrote to the client on Instagram, Facebook Messenger or email (GHL workflow webhook).
         The same AI answers through GHL. Returns (lead_id, message_id) if the AI should answer."""
-        channel = channel if channel in ("instagram", "email") else "instagram"
+        channel = channel if channel in ("instagram", "facebook", "email") else "instagram"
         with session_scope() as session:
             client = session.execute(select(Client).where(Client.ghl_location_id == location_id)).scalar_one_or_none()
             if not client or not client.active or not text.strip() or not contact_id:
@@ -389,6 +487,8 @@ class Engine:
             for lead in accepted + new_leads:
                 if max_sends is not None and sent >= max_sends:
                     break
+                if not self.linkedin_ready(client):
+                    break
                 needs_invite = not lead.is_connected
                 if needs_invite and safety.remaining_invites(session, client) <= 0:
                     continue
@@ -396,7 +496,11 @@ class Engine:
                     continue
                 with_note = needs_invite and self.settings.invite_with_note
                 try:
-                    text = self.brain.write_opener(client, lead, as_invite_note=with_note) if (with_note or not needs_invite) else ""
+                    text = ""
+                    if with_note or not needs_invite:
+                        text = self._checked(lead, "linkedin", "invite" if needs_invite else "message",
+                                             lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
+                                                                                feedback=fb))
                     if needs_invite:
                         self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300])
                         self._record(session, lead, "out", "invite", text[:300])
@@ -408,7 +512,12 @@ class Engine:
                         self._record(session, lead, "out", "opener", text)
                         lead.first_contact_at = utcnow()
                         self._set_status(session, lead, CONTACTED, crm)
+                except QualityFailed as q:
+                    safe(crm.ensure_contact, lead)
+                    self._hold_for_human(lead, crm, q.text, f"quality check: {q}", "first message")
+                    continue
                 except (BrainError, LinkedInError) as e:
+                    self._note_li_error(client, e)
                     log.warning("Outreach to lead %s failed: %s", lead.id, e)
                     continue
                 safe(crm.ensure_contact, lead)
@@ -499,10 +608,16 @@ class Engine:
                 return "queued_quiet_hours"  # stays needs_reply=True; picked up in the morning
             if lead.channel == "linkedin" and safety.remaining_replies(session, client) <= 0:
                 return "queued_cap"
+            if lead.channel == "linkedin" and not self.linkedin_ready(client):
+                return "queued_disconnected"  # answered automatically after the client reconnects
 
             crm = self.crm_factory(client)
+            if lead.channel in ("instagram", "facebook") and safety.days_since(lead.last_inbound_at) >= 23 / 24:
+                # Meta only allows business replies within 24 hours of the person's last message
+                self._hold_for_human(lead, crm, "", "outside the 24-hour messaging window", "reply")
+                return "escalated_window"
             try:
-                decision = self.brain.decide_reply(client, lead)
+                decision, text, problems = self._decide_checked(client, lead)
             except BrainError as e:
                 lead.needs_human = True
                 lead.needs_reply = False
@@ -518,11 +633,14 @@ class Engine:
                                          + (f"\nSuggested reply: {decision.reply}" if decision.reply else ""))
                 return "escalated"
 
-            text = self.fill_link(decision.reply.strip(), lead, force=decision.include_checkout_link)
+            if problems:
+                self._hold_for_human(lead, crm, text, f"quality check: {'; '.join(problems)}", "reply")
+                return "held_quality"
             if text:
                 try:
                     self._send_chat(client, lead, text)
                 except LinkedInError as e:
+                    self._note_li_error(client, e)
                     log.warning("Reply to lead %s failed: %s", lead.id, e)
                     return "send_failed"  # needs_reply stays True -> retried by the job
                 self._record(session, lead, "out", "reply", text)
@@ -543,6 +661,24 @@ class Engine:
             if text:
                 safe(crm.add_note, lead, f"AI replied ({decision.intent}):\n{text}")
             return f"replied:{decision.intent}"
+
+    def _decide_checked(self, client: Client, lead: Lead):
+        """Claude decides the reply; the text is quality-checked and rewritten once if needed.
+        Returns (decision, final_text, remaining_problems)."""
+        previous = [m.text for m in lead.messages if m.direction == "out"]
+        feedback, decision, text, problems = "", None, "", []
+        for _ in range(2):
+            decision = self.brain.decide_reply(client, lead, feedback=feedback)
+            if decision.needs_human or decision.intent == "asked_if_ai" or not decision.reply.strip():
+                return decision, self.fill_link(decision.reply.strip(), lead, force=decision.include_checkout_link), []
+            text = self.fill_link(decision.reply.strip(), lead, force=decision.include_checkout_link)
+            problems = quality.check_message(text, lead_name=lead.name, channel=lead.channel or "linkedin",
+                                             allowed_link=self.tracking_link(lead), previous=previous)
+            if not problems:
+                return decision, text, []
+            feedback = "; ".join(problems)
+            log.info("Quality check failed for reply to lead %s: %s", lead.id, feedback)
+        return decision, text, problems
 
     def process_pending_replies(self) -> int:
         """Safety net: answer messages that were queued (quiet hours, caps, failed sends)."""
@@ -609,6 +745,8 @@ class Engine:
                                    Lead.needs_human.is_(False)).order_by(Lead.first_contact_at)
             ).scalars().all()
             for lead in cold:
+                if lead.channel == "linkedin" and not self.linkedin_ready(client):
+                    break
                 age = safety.days_since(lead.first_contact_at)
                 if lead.followup_step >= len(schedule):
                     if age >= schedule[-1] + 3:
@@ -621,10 +759,16 @@ class Engine:
                     continue
                 step = lead.followup_step + 1
                 try:
-                    text = self.brain.write_followup(client, lead, step, len(schedule), int(age))
-                    text = self.fill_link(text, lead, force=(step == len(schedule)))
+                    text = self._checked(lead, lead.channel or "linkedin", "message",
+                                         lambda fb: self.brain.write_followup(client, lead, step, len(schedule),
+                                                                              int(age), feedback=fb),
+                                         force_link=(step == len(schedule)))
                     self._send_chat(client, lead, text)
+                except QualityFailed as q:
+                    self._hold_for_human(lead, crm, q.text, f"quality check: {q}", f"follow-up {step}")
+                    continue
                 except (BrainError, LinkedInError) as e:
+                    self._note_li_error(client, e)
                     log.warning("Follow-up for lead %s failed: %s", lead.id, e)
                     continue
                 self._record(session, lead, "out", "followup", text)
@@ -642,8 +786,8 @@ class Engine:
                                    Lead.needs_reply.is_(False), Lead.warm_nudges < s.max_warm_nudges)
             ).scalars().all()
             for lead in warm:
-                if lead.channel == "instagram":
-                    continue  # Instagram only allows messages within 24h of the person's last message
+                if lead.channel in ("instagram", "facebook"):
+                    continue  # Meta only allows messages within 24h of the person's last message
                 if not (lead.last_outbound_at and lead.last_inbound_at and lead.last_outbound_at > lead.last_inbound_at):
                     continue
                 quiet_days = safety.days_since(lead.last_outbound_at)
@@ -652,9 +796,14 @@ class Engine:
                 if safety.remaining_cold_messages(session, client) <= 0:
                     break
                 try:
-                    text = self.fill_link(self.brain.write_nudge(client, lead, int(quiet_days)), lead)
+                    text = self._checked(lead, lead.channel or "linkedin", "message",
+                                         lambda fb: self.brain.write_nudge(client, lead, int(quiet_days), feedback=fb))
                     self._send_chat(client, lead, text)
+                except QualityFailed as q:
+                    self._hold_for_human(lead, crm, q.text, f"quality check: {q}", "check-in")
+                    continue
                 except (BrainError, LinkedInError) as e:
+                    self._note_li_error(client, e)
                     log.warning("Nudge for lead %s failed: %s", lead.id, e)
                     continue
                 self._record(session, lead, "out", "nudge", text)
