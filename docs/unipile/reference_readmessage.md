@@ -1,0 +1,139 @@
+---
+updatedAt: 2026-08-27T09:43:49.000Z
+agentTools:
+  projectIndex: https://developer.unipile.com/v2.0/llms.txt
+---
+
+# Read a Message
+
+Marks a message sent in the chat by another user as read by you.
+        Trying to mark your own messages as read will fail.
+        This does not affect the read status of the chat. Use <a href="https://developer.unipile.com/v2.0/reference/updatechat">Update a Chat</a> to mark a chat as read. 
+
+# OpenAPI definition
+
+```json
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Unipile API",
+    "description": "Unified API for messaging, calendars, emails and socials.",
+    "version": "2.73.0",
+    "contact": {
+      "name": "Unipile",
+      "url": "https://www.unipile.com/contact-us/"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://api.unipile.com"
+    }
+  ],
+  "security": [
+    {
+      "apiKey": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Messaging",
+      "description": "Messaging management"
+    }
+  ],
+  "paths": {
+    "/v2/{account_id}/chats/{chat_id}/messages/{message_id}/read": {
+      "post": {
+        "operationId": "readMessage",
+        "summary": "Read a Message",
+        "tags": [
+          "Messaging"
+        ],
+        "description": "Marks a message sent in the chat by another user as read by you.\n        Trying to mark your own messages as read will fail.\n        This does not affect the read status of the chat. Use <a href=\"https://developer.unipile.com/v2.0/reference/updatechat\">Update a Chat</a> to mark a chat as read. ",
+        "parameters": [
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "chat_id",
+            "required": true,
+            "description": "The ID of the Chat where the message is."
+          },
+          {
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "description": "The ID of the Message to mark as read."
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^acc_(.*)$"
+            },
+            "in": "path",
+            "name": "account_id",
+            "required": true,
+            "description": "ID of the Account (acc_xxx) to call the method on behalf of."
+          }
+        ],
+        "x-samples-languages": [
+          "node",
+          "python",
+          "curl"
+        ],
+        "x-code-samples": [
+          {
+            "name": "Read message",
+            "language": "node",
+            "install": "npm install unipile",
+            "code": "import { UnipileMessaging } from 'unipile';\n\nconst ACCOUNT_ID = 'acc_123456789';\n\nconst unipileMessaging = new UnipileMessaging({ key: 'YOUR_API_KEY' });\n\nconst { data } = await unipileMessaging.starMessage(\n  {\n    path: {\n      chat_id: 'chat_id',\n      message_id: 'message_id',\n      account_id: ACCOUNT_ID,\n    },\n    body: {\n      star_status: false,\n    },\n  }\n);"
+          },
+          {
+            "name": "Read message",
+            "language": "python",
+            "install": "pip install git+https://github.com/unipile/unipile-python.git",
+            "code": "import unipile\n\nACCOUNT_ID = \"acc_123456789\"\n\nconfiguration = unipile.Configuration()\nconfiguration.api_key[\"apiKey\"] = \"YOUR_API_KEY\"\n\nwith unipile.ApiClient(configuration) as api_client:\n    messaging_api = unipile.MessagingApi(api_client)\n\nresponse = messaging_api.star_message(\n    'chat_id',\n    'message_id',\n    ACCOUNT_ID,\n    {\n    'star_status': False,\n  }\n)"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "object"
+                  ],
+                  "properties": {
+                    "object": {
+                      "type": "string",
+                      "enum": [
+                        "MessageRead"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "apiKey": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-API-KEY"
+      }
+    }
+  }
+}
+```
