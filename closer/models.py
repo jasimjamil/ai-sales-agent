@@ -66,10 +66,10 @@ class Client(Base):
     public_token: Mapped[str] = mapped_column(String(32), unique=True, default=lambda: secrets.token_urlsafe(16))
 
     # What they sell
-    program_name: Mapped[str] = mapped_column(String(300), default="")
+    program_name: Mapped[str] = mapped_column(Text, default="")
     program_url: Mapped[str] = mapped_column(String(500), default="")
     offer: Mapped[str] = mapped_column(Text, default="")                 # description of the program/service
-    price: Mapped[str] = mapped_column(String(100), default="")          # e.g. "$497"
+    price: Mapped[str] = mapped_column(Text, default="")                 # e.g. "$497" or a full sentence
     checkout_url: Mapped[str] = mapped_column(String(500), default="")
     ideal_buyer: Mapped[str] = mapped_column(Text, default="")           # who should buy
     # --- Lead finding ---
@@ -131,9 +131,9 @@ class Lead(Base):
     public_identifier: Mapped[str] = mapped_column(String(200), default="")
     name: Mapped[str] = mapped_column(String(200), default="")
     headline: Mapped[str] = mapped_column(Text, default="")
-    location: Mapped[str] = mapped_column(String(200), default="")
+    location: Mapped[str] = mapped_column(Text, default="")
     profile_url: Mapped[str] = mapped_column(String(500), default="")
-    source: Mapped[str] = mapped_column(String(300), default="")         # "search: ai course", "commented on ..."
+    source: Mapped[str] = mapped_column(Text, default="")                # "search: ai course", "commented on ..."
     source_type: Mapped[str] = mapped_column(String(32), default="")     # keyword_search | search_url | post_author |
                                                                          # post_comment | post_reaction | inbound
     on_buyer_list: Mapped[bool] = mapped_column(Boolean, default=False)  # found by the Day-1 Buyer List build

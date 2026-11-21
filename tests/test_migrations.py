@@ -36,3 +36,30 @@ def test_old_database_without_migrations_gives_a_clear_message(tmp_path):
     db.reset_engine(f"sqlite:///{path}")
     with pytest.raises(OldDatabaseError):
         init_db()
+
+
+def _too_long(model, values: dict) -> list[str]:
+    """Postgres rejects text longer than a String(n) column; SQLite (used in tests) doesn't check."""
+    problems = []
+    for key, value in values.items():
+        col = model.__table__.columns.get(key)
+        length = getattr(getattr(col, "type", None), "length", None)
+        if length and isinstance(value, str) and len(value) > length:
+            problems.append(f"{key}: {len(value)} > {length}")
+    return problems
+
+
+def test_example_clients_fit_postgres_column_limits():
+    import json
+    from pathlib import Path
+
+    for path in (Path(__file__).resolve().parents[1] / "examples").glob("*.json"):
+        assert _too_long(Client, json.load(open(path, encoding="utf-8"))) == [], path.name
+
+
+def test_long_human_text_fits_everywhere():
+    from closer.models import Lead
+
+    long = "x" * 2000
+    assert _too_long(Client, {"price": long, "program_name": long, "offer": long, "voice_samples": long}) == []
+    assert _too_long(Lead, {"source": long, "location": long, "headline": long, "about": long}) == []
