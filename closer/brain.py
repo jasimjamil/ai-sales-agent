@@ -44,6 +44,17 @@ class ReplyDecision(BaseModel):
     human_reason: str = Field(description="why the client should take over; empty if needs_human is false")
 
 
+class SampleLead(BaseModel):
+    name: str
+    headline: str
+    location: str
+    signal: str
+
+
+class SampleLeads(BaseModel):
+    leads: list[SampleLead]
+
+
 class BrainError(Exception):
     """Claude could not produce a usable answer (refusal, truncation, API error)."""
 
@@ -137,6 +148,10 @@ class ClaudeBrain:
         )
         return self._ask(client, task, ReplyDecision, effort="medium")
 
+    def sample_leads(self, client: Client, count: int) -> list[SampleLead]:
+        out: SampleLeads = self._ask(client, prompts.SAMPLE_LEADS_TASK.format(count=count), SampleLeads, effort="low")
+        return out.leads[:count]
+
     def weekly_summary(self, client: Client, stats: dict) -> str:
         lines = "\n".join(f"{k}: {v}" for k, v in stats.items())
         return self._ask(client, prompts.REPORT_TASK.format(stats=lines), WrittenMessage, effort="low").message.strip()
@@ -192,6 +207,10 @@ class FakeBrain:
                                  needs_human=False, human_reason="")
         return ReplyDecision(intent="question", reply="Thanks for replying! What made you curious about this?",
                              include_checkout_link=False, needs_human=False, human_reason="")
+
+    def sample_leads(self, client, count):
+        return [SampleLead(name="Maria Lopez", headline="Founder, AI Skills Academy | Cohort courses for managers",
+                           location="Austin", signal="Commented: Filling my next cohort is the hardest part.")][:count]
 
     def weekly_summary(self, client, stats):
         return f"This week the AI sent {stats.get('messages_sent', 0)} messages and got {stats.get('replies', 0)} replies."

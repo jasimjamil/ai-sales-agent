@@ -149,6 +149,11 @@ CHANNEL_RULES = {
     "email": "Email: a short greeting, 2-5 sentences, and the client's first name as sign-off. No subject line.",
 }
 
+SAMPLE_LEADS_TASK = """Invent {count} realistic, fictional LinkedIn people who match the client's ideal buyer exactly, for
+a preview of how the AI will write. Vary role, seniority and situation. For each give a full name, a LinkedIn-style
+headline, a city, and a "signal": a short, believable comment or post they wrote recently that shows interest in
+the problem the client's offer solves (written like a real LinkedIn comment)."""
+
 REPORT_TASK = """Write a short, encouraging weekly report email body (plain text, max 120 words) for the client,
 based on these numbers from the last 7 days. Mention 1 concrete highlight and 1 suggestion. Do not invent numbers.
 

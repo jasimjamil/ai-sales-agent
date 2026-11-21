@@ -54,7 +54,7 @@ def main(argv=None):
     sub.add_parser("ghl-pipelines").add_argument("client_id", type=int)
     pv = sub.add_parser("preview", help="sample messages written by the AI for this client (nothing is sent)")
     pv.add_argument("client_id", type=int)
-    pv.add_argument("--count", type=int, default=2, help="how many sample leads")
+    pv.add_argument("--count", type=int, default=1, help="how many sample leads (each takes about a minute)")
     pv.add_argument("--out", help="also save as a Markdown file to share with the client")
     for name in ("activate", "deactivate", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
@@ -293,7 +293,6 @@ def main(argv=None):
 def _preview(client_id: int, count: int, out_path: str | None) -> int:
     """Write sample messages for real or sample leads. Nothing is saved or sent."""
     from .brain import BrainError
-    from .linkedin import demo_profiles
     from .models import Message
 
     engine = Engine()
@@ -304,11 +303,16 @@ def _preview(client_id: int, count: int, out_path: str | None) -> int:
                          .order_by(Lead.score.desc()).limit(count)).scalars().all()
         people = [dict(name=x.name, headline=x.headline, location=x.location, about=x.about, source=x.source,
                        source_type=x.source_type, signal=x.intent_signal, angle=x.angle) for x in real]
-    if len(people) < count:  # no real leads yet: realistic samples
-        samples = demo_profiles("preview", count - len(people), "commented on a post about the topic", "post_comment",
-                                signal="Commented: I keep hearing about this but honestly don't know where to start.")
-        people += [dict(name=p["name"], headline=p["headline"], location=p["location"], about="", source=p["source"],
-                        source_type=p["source_type"], signal=p["signal"], angle="") for p in samples]
+    if len(people) < count:  # no real leads yet: Claude invents people who match this client's ideal buyer
+        print("Creating sample leads that match the ideal buyer...", flush=True)
+        try:
+            samples = engine.brain.sample_leads(client, count - len(people))
+        except BrainError as e:
+            print("AI error:", e)
+            return 1
+        people += [dict(name=x.name, headline=x.headline, location=x.location, about="",
+                        source="commented on a post about the topic", source_type="post_comment",
+                        signal=x.signal, angle="") for x in samples]
 
     kind = "real AI (Claude)" if engine.brain.__class__.__name__ == "ClaudeBrain" else "FAKE AI (set ANTHROPIC_API_KEY)"
     lines = [f"# Sample messages for {client.name}", "",
@@ -324,6 +328,7 @@ def _preview(client_id: int, count: int, out_path: str | None) -> int:
                     source=p["source"], source_type=p["source_type"], intent_signal=p["signal"], angle=p["angle"],
                     status="contacted", token="PREVIEW")
         lead.messages = []
+        print(f"\nWriting messages for {lead.name} (about 1 minute)...", flush=True)
         try:
             say(f"## {lead.name} - {lead.headline}")
             if lead.intent_signal:
