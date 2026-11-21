@@ -18,6 +18,7 @@
     python -m closer.cli preview 1 --out preview.md   # sample AI messages to check/show the client
     python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
     python -m closer.cli status                    # health of every client: LinkedIn, warm-up, today, errors
+    python -m closer.cli rotate-db-password        # new database password (if the old one was shared)
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
@@ -48,6 +49,7 @@ def main(argv=None):
     sub.add_parser("list-clients")
     sub.add_parser("guarantee")
     sub.add_parser("status")
+    sub.add_parser("rotate-db-password")
     sub.add_parser("linkedin-test")
     gp = sub.add_parser("ghl-pipeline")
     gp.add_argument("client_id", type=int)
@@ -117,6 +119,8 @@ def main(argv=None):
                           f"{c.id})")
     elif args.cmd == "status":
         return _status()
+    elif args.cmd == "rotate-db-password":
+        return _rotate_db_password()
     elif args.cmd == "preview":
         return _preview(args.client_id, args.count, args.out)
     elif args.cmd == "buyer-list":
@@ -301,6 +305,31 @@ def main(argv=None):
         e = Engine()
         with session_scope() as s:
             print(json.dumps(e.client_stats(s, s.get(Client, args.client_id)), indent=2))
+    return 0
+
+
+def _rotate_db_password() -> int:
+    """Change the Postgres password from your Mac, then tell Railway the new one."""
+    import secrets
+
+    from sqlalchemy import text
+
+    from .db import get_engine
+
+    if database_label().startswith("LOCAL"):
+        print("Your .env points to the LOCAL file - set DATABASE_URL to Railway's DATABASE_PUBLIC_URL first.")
+        return 1
+    new = secrets.token_hex(24)  # letters and digits only: safe inside URLs
+    with get_engine().begin() as conn:
+        conn.execute(text(f"ALTER ROLE CURRENT_USER WITH PASSWORD '{new}'"))
+    print("Database password changed. Now, within the next few minutes:\n")
+    print("1. Railway -> Postgres -> Variables (the LIST, not the Raw Editor)")
+    print("   -> POSTGRES_PASSWORD -> ... -> Edit -> paste this new value:\n")
+    print(f"      {new}\n")
+    print("   If PGPASSWORD shows its own value (not ${{POSTGRES_PASSWORD}}), set it to the same value.")
+    print("2. Click Details: it must list only the password change(s). Then Deploy.")
+    print("3. Copy the new DATABASE_PUBLIC_URL (eye icon) into your Mac's .env as DATABASE_URL.")
+    print("4. Check:  python -m closer.cli status   and the /health page.")
     return 0
 
 
