@@ -1,132 +1,323 @@
-<!-- DCL AI Closer - sales page. Paste into a GHL funnel page: add a full-width section,
-     drop in a "Custom JS/HTML" element, paste everything below.
-     Buttons link to /checkout (the checkout step of the same funnel). Change /checkout if yours differs. -->
+<!-- DCL AI Closer - sales page (v2 design).
+     GHL: Sites > Funnels > Sales page > Edit > add a Section (Full width, padding 0) > Row (1 column, padding 0)
+     > drag the "Code" element in > Open Code Editor > paste EVERYTHING in this file > Save.
+     All buttons go to /checkout (the checkout step of the same funnel). -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
-.dcl{font-family:Inter,system-ui,sans-serif;color:#15171C;background:#F6F6F2;line-height:1.5}
+.dcl{--ink:#0B1220;--ink2:#1C2433;--muted:#5B6473;--line:#E6E8EE;--bg:#F7F8FB;--blue:#2F5BFF;--blue2:#1E3FD8;--green:#12B76A;--soft:#EEF2FF;
+  font-family:Inter,system-ui,-apple-system,sans-serif;color:var(--ink);background:#fff;line-height:1.55;-webkit-font-smoothing:antialiased;overflow-x:hidden}
 .dcl *{box-sizing:border-box}
-.dcl h1,.dcl h2,.dcl .brand,.dcl .num,.dcl .price{font-family:'Space Grotesk',sans-serif;letter-spacing:-0.02em}
-.dcl .wrap{max-width:1200px;margin:0 auto;padding:0 32px}
-.dcl a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:12px;background:#1E3FD8;color:#fff;text-decoration:none;font-weight:600;font-size:17px}
-.dcl a.btn.dark{background:#15171C}
-.dcl a.btn.light{background:#fff;color:#15171C}
-.dcl header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:24px 0}
-.dcl .brand{font-weight:700;font-size:22px}.dcl .brand span{color:#1E3FD8}
-.dcl section{padding:88px 0}
-.dcl .white{background:#fff}.dcl .black{background:#15171C;color:#fff}.dcl .blue{background:#1E3FD8;color:#fff}
-.dcl h1{margin:0;font-size:60px;line-height:1.04;font-weight:700}
-.dcl h2{margin:0;font-size:42px;line-height:1.1}
-.dcl .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center}
-.dcl .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
-.dcl .g2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
-.dcl .card{padding:28px;border-radius:16px;background:#F6F6F2}
-.dcl .card.w{background:#fff}
-.dcl p{margin:0}.dcl .muted{color:#3A3F4B}
-.dcl .eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4A4F5C}
-.dcl .video{aspect-ratio:16/9;border-radius:18px;background:#15171C;display:flex;align-items:center;justify-content:center;color:#C9CCD4}
-.dcl .num{font-size:44px;font-weight:700;color:#1E3FD8}
-.dcl .line{font-size:18px;padding:20px 0;border-top:1px solid #3A3F4B}
-.dcl .plan{padding:36px;border-radius:20px;display:flex;flex-direction:column;gap:18px}
-.dcl .price{font-size:56px;font-weight:700}.dcl .price small{font-size:20px;font-weight:500;color:#4A4F5C}
-.dcl .faq{display:flex;flex-direction:column;gap:8px;padding-bottom:20px;border-bottom:1px solid #D9DAD3}
-.dcl .stack{display:flex;flex-direction:column;gap:24px}
-@media (max-width:860px){.dcl .hero,.dcl .g3,.dcl .g2{grid-template-columns:1fr}.dcl h1{font-size:40px}.dcl h2{font-size:32px}}
+.dcl h1,.dcl h2,.dcl h3,.dcl .display{font-family:'Space Grotesk',Inter,sans-serif;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.dcl p{margin:0}
+.dcl a{color:inherit}
+.dcl .wrap{max-width:1180px;margin:0 auto;padding:0 24px}
+.dcl section{padding:96px 0}
+.dcl .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--blue2);background:var(--soft);padding:8px 14px;border-radius:999px}
+.dcl .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px rgba(18,183,106,.18);animation:dclPulse 2s infinite}
+.dcl .btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:56px;padding:0 28px;border-radius:14px;background:var(--blue);color:#fff;text-decoration:none;font-weight:600;font-size:17px;border:0;cursor:pointer;transition:transform .15s,box-shadow .15s,background .15s;box-shadow:0 10px 30px -10px rgba(47,91,255,.6)}
+.dcl .btn:hover{background:var(--blue2);transform:translateY(-2px);box-shadow:0 14px 34px -10px rgba(47,91,255,.7)}
+.dcl .btn.ghost{background:transparent;color:var(--ink);box-shadow:none;border:1.5px solid var(--line)}
+.dcl .btn.ghost:hover{border-color:var(--ink);background:transparent}
+.dcl .btn.white{background:#fff;color:var(--ink);box-shadow:0 10px 30px -10px rgba(0,0,0,.4)}
+.dcl .btn svg{width:18px;height:18px}
+.dcl .muted{color:var(--muted)}
+/* nav */
+.dcl .nav{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.85);backdrop-filter:saturate(180%) blur(12px);-webkit-backdrop-filter:saturate(180%) blur(12px);border-bottom:1px solid var(--line)}
+.dcl .nav .wrap{display:flex;align-items:center;justify-content:space-between;height:72px;gap:16px}
+.dcl .logo{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:21px;display:flex;align-items:center;gap:10px;text-decoration:none;white-space:nowrap}
+.dcl .logo span{margin-left:-4px}
+.dcl .logo i{width:30px;height:30px;border-radius:9px;background:linear-gradient(135deg,var(--blue),#7C3AED);display:inline-block}
+.dcl .logo span{color:var(--blue)}
+.dcl .nav .links{display:flex;gap:28px;font-size:15px;color:var(--muted)}
+.dcl .nav .links a{text-decoration:none}.dcl .nav .links a:hover{color:var(--ink)}
+.dcl .nav .btn{min-height:44px;padding:0 18px;font-size:15px}
+/* hero */
+.dcl .hero{padding:72px 0 96px;background:radial-gradient(900px 500px at 85% -10%,#E9EEFF 0%,rgba(233,238,255,0) 60%),radial-gradient(700px 400px at -10% 10%,#F3ECFF 0%,rgba(243,236,255,0) 60%)}
+.dcl .hero .wrap{display:grid;grid-template-columns:1.1fr 1fr;gap:56px;align-items:center}
+.dcl .hero h1{font-size:58px;line-height:1.05;font-weight:700;margin:22px 0 20px}
+.dcl .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--blue),#7C3AED);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dcl .hero .lead{font-size:20px;color:var(--ink2);max-width:560px}
+.dcl .cta-row{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:32px}
+.dcl .note{font-size:14px;color:var(--muted);display:flex;align-items:center;gap:8px;margin-top:16px}
+.dcl .note svg{width:16px;height:16px;color:var(--green)}
+.dcl .chips{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+.dcl .chip{font-size:14px;font-weight:500;padding:8px 14px;border-radius:999px;background:#fff;border:1px solid var(--line)}
+/* chat mock */
+.dcl .phone{background:#fff;border:1px solid var(--line);border-radius:24px;box-shadow:0 40px 80px -30px rgba(11,18,32,.35);overflow:hidden;max-width:470px;margin-left:auto;width:100%}
+.dcl .phone .top{display:flex;align-items:center;gap:12px;padding:16px 18px;border-bottom:1px solid var(--line)}
+.dcl .avatar{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex-shrink:0}
+.dcl .phone .top b{display:block;font-size:15px}.dcl .phone .top small{color:var(--muted);font-size:12px}
+.dcl .msgs{padding:20px 18px;display:flex;flex-direction:column;gap:12px;background:var(--bg)}
+.dcl .msg{max-width:84%;padding:11px 14px;border-radius:16px;font-size:14px;line-height:1.45;opacity:0;transform:translateY(8px);animation:dclIn .5s ease forwards}
+.dcl .msg.in{background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+.dcl .msg.out{background:var(--blue);color:#fff;margin-left:auto;border-bottom-right-radius:4px}
+.dcl .msg:nth-child(1){animation-delay:.3s}.dcl .msg:nth-child(2){animation-delay:1.1s}.dcl .msg:nth-child(3){animation-delay:1.9s}.dcl .msg:nth-child(4){animation-delay:2.7s}.dcl .msg:nth-child(5){animation-delay:3.5s}
+.dcl .stamp{font-size:11px;color:var(--muted);text-align:center;opacity:0;animation:dclIn .5s ease forwards;animation-delay:2.3s}
+.dcl .phone .bottom{display:flex;justify-content:space-between;align-items:center;padding:14px 18px;font-size:13px;border-top:1px solid var(--line)}
+.dcl .badge{display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12px;padding:6px 10px;border-radius:999px}
+.dcl .badge.green{background:#E7F8EF;color:#067647}.dcl .badge.blue{background:var(--soft);color:var(--blue2)}
+.dcl .caption{font-size:12px;color:var(--muted);text-align:right;margin-top:10px;max-width:470px;margin-left:auto}
+/* strip */
+.dcl .strip{padding:28px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:#fff}
+.dcl .strip .wrap{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.dcl .stat{display:flex;flex-direction:column;gap:2px;text-align:center}
+.dcl .stat b{font-family:'Space Grotesk',sans-serif;font-size:30px}
+.dcl .stat span{font-size:14px;color:var(--muted)}
+/* headings */
+.dcl .head{max-width:720px;margin:0 auto 56px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:16px}
+.dcl .head h2{font-size:44px;line-height:1.1}
+.dcl .head p{font-size:18px;color:var(--muted)}
+/* cards */
+.dcl .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.dcl .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:30px;transition:transform .2s,box-shadow .2s}
+.dcl .card:hover{transform:translateY(-4px);box-shadow:0 24px 48px -28px rgba(11,18,32,.35)}
+.dcl .card h3{font-size:21px;margin:18px 0 8px}
+.dcl .icon{width:48px;height:48px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:var(--soft);color:var(--blue)}
+.dcl .icon svg{width:24px;height:24px}
+.dcl .icon.red{background:#FEECEB;color:#D92D20}
+.dcl .bg{background:var(--bg)}
+/* steps */
+.dcl .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:24px;counter-reset:s}
+.dcl .step{position:relative;background:#fff;border:1px solid var(--line);border-radius:20px;padding:30px}
+.dcl .step .n{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:15px;color:#fff;background:var(--ink);width:36px;height:36px;border-radius:10px;display:flex;align-items:center;justify-content:center}
+.dcl .step h3{font-size:21px;margin:18px 0 8px}
+.dcl .step .time{display:inline-block;margin-top:16px;font-size:13px;font-weight:600;color:var(--blue2)}
+/* dark */
+.dcl .dark{background:var(--ink);color:#fff;position:relative;overflow:hidden}
+.dcl .dark::before{content:"";position:absolute;inset:auto -20% -60% auto;width:700px;height:700px;background:radial-gradient(circle,rgba(47,91,255,.35),rgba(47,91,255,0) 60%)}
+.dcl .dark .head p{color:#AEB6C6}
+.dcl .dark .eyebrow{background:rgba(255,255,255,.08);color:#C7D2FE}
+.dcl .checks{display:grid;grid-template-columns:1fr 1fr;gap:16px;position:relative}
+.dcl .check{display:flex;gap:14px;align-items:flex-start;padding:22px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);font-size:17px}
+.dcl .check svg{width:24px;height:24px;flex-shrink:0;color:#6EE7B7;margin-top:1px}
+/* fit */
+.dcl .fit{display:grid;grid-template-columns:repeat(3,1fr);gap:20px}
+.dcl .fit .card{display:flex;gap:14px;align-items:flex-start;font-size:17px}
+/* pricing */
+.dcl .plans{display:grid;grid-template-columns:1fr 1fr;gap:24px;max-width:940px;margin:0 auto}
+.dcl .plan{border-radius:24px;padding:36px;background:#fff;border:1px solid var(--line);display:flex;flex-direction:column;gap:18px;position:relative}
+.dcl .plan.main{border:2px solid var(--blue);box-shadow:0 30px 60px -30px rgba(47,91,255,.45)}
+.dcl .plan .tag{position:absolute;top:-14px;left:36px;background:var(--blue);color:#fff;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:6px 12px;border-radius:999px}
+.dcl .plan .name{font-weight:600;color:var(--muted);font-size:14px;letter-spacing:.06em;text-transform:uppercase}
+.dcl .plan .price{font-family:'Space Grotesk',sans-serif;font-size:56px;font-weight:700;line-height:1}
+.dcl .plan .price small{font-size:18px;font-weight:500;color:var(--muted)}
+.dcl .plan ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:10px}
+.dcl .plan li{display:flex;gap:10px;font-size:15px}
+.dcl .plan li svg{width:20px;height:20px;color:var(--green);flex-shrink:0}
+.dcl .plan .btn{width:100%}
+.dcl .guarantee{max-width:940px;margin:28px auto 0;display:flex;gap:18px;align-items:center;padding:24px 28px;border-radius:20px;background:#E7F8EF;color:#064E36}
+.dcl .guarantee svg{width:40px;height:40px;flex-shrink:0}
+.dcl .guarantee b{display:block;font-size:18px}
+/* faq */
+.dcl .faq{max-width:820px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.dcl details{background:#fff;border:1px solid var(--line);border-radius:16px;padding:20px 24px}
+.dcl summary{cursor:pointer;list-style:none;font-weight:600;font-size:18px;display:flex;justify-content:space-between;align-items:center;gap:16px}
+.dcl summary::-webkit-details-marker{display:none}
+.dcl summary::after{content:"+";font-size:24px;font-weight:400;color:var(--muted);transition:transform .2s}
+.dcl details[open] summary::after{transform:rotate(45deg)}
+.dcl details p{margin-top:12px;color:var(--muted);font-size:16px}
+/* final */
+.dcl .final{background:linear-gradient(135deg,var(--blue) 0%,#5B3DF5 60%,#7C3AED 100%);color:#fff;border-radius:28px;padding:72px 32px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:22px;position:relative;overflow:hidden}
+.dcl .final h2{font-size:46px;line-height:1.1;max-width:760px}
+.dcl .final p{font-size:18px;opacity:.9}
+.dcl footer{padding:40px 0;color:var(--muted);font-size:14px}
+.dcl footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px}
+/* reveal on scroll (no JS needed if unsupported) */
+@supports (animation-timeline: view()){.dcl .reveal{animation:dclIn both linear;animation-timeline:view();animation-range:entry 0% entry 35%}}
+@keyframes dclIn{to{opacity:1;transform:none}}
+@keyframes dclPulse{50%{box-shadow:0 0 0 8px rgba(18,183,106,0)}}
+@media (prefers-reduced-motion:reduce){.dcl *{animation:none!important;transition:none!important}.dcl .msg,.dcl .stamp{opacity:1;transform:none}}
+/* responsive */
+@media (max-width:980px){
+  .dcl .hero .wrap,.dcl .plans{grid-template-columns:1fr}
+  .dcl .phone,.dcl .caption{margin:0 auto}
+  .dcl .grid3,.dcl .steps,.dcl .fit{grid-template-columns:1fr}
+  .dcl .checks{grid-template-columns:1fr}
+  .dcl .strip .wrap{grid-template-columns:1fr 1fr;row-gap:24px}
+  .dcl .nav .links{display:none}
+}
+@media (max-width:600px){
+  .dcl section{padding:72px 0}
+  .dcl .hero{padding:48px 0 72px}
+  .dcl .hero h1{font-size:38px}
+  .dcl .head h2,.dcl .final h2{font-size:32px}
+  .dcl .plan .price{font-size:46px}
+  .dcl .btn{width:100%}
+  .dcl .nav .btn{display:none}
+  .dcl .nav .wrap{height:60px}
+}
 </style>
+
 <div class="dcl">
-  <div class="wrap"><header>
-    <div class="brand">DCL <span>AI Closer</span></div>
-    <a class="btn dark" href="#pricing">Claim a founding spot</a>
-  </header></div>
+  <!-- NAV -->
+  <div class="nav"><div class="wrap">
+    <a class="logo" href="#top"><i></i>DCL <span>AI Closer</span></a>
+    <nav class="links"><a href="#how">How it works</a><a href="#get">What you get</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></nav>
+    <a class="btn" href="/checkout">Claim a founding spot</a>
+  </div></div>
 
-  <section style="padding-top:56px"><div class="wrap hero">
-    <div class="stack">
-      <p class="eyebrow">For creators who teach AI skills to professionals</p>
-      <h1>Your AI program fills itself. AI finds professionals who want it, talks to them and closes them.</h1>
-      <p class="muted" style="font-size:20px">The AI Closer finds managers and professionals on LinkedIn who just showed interest in AI, replies in 60 seconds, follows up for 14 days and sends them to your checkout. No calls. No VA. No ads.</p>
-      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
-        <a class="btn" href="/checkout">Get the AI Closer – $147/month</a>
-        <span class="muted" style="font-size:15px">10 founding spots. Price locked for life.</span>
+  <!-- HERO -->
+  <div class="hero" id="top"><div class="wrap">
+    <div>
+      <span class="eyebrow"><span class="dot"></span>For creators who teach AI skills to professionals</span>
+      <h1>Your AI program <em>fills itself.</em></h1>
+      <p class="lead">The AI Closer finds professionals on LinkedIn who just showed interest in AI, talks to them in your voice, replies in 60 seconds, follows up for 14 days and sends them to your checkout. <b>No calls. No VA. No ads.</b></p>
+      <div class="cta-row">
+        <a class="btn" href="/checkout">Get the AI Closer – $147/month
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        <a class="btn ghost" href="#how">See how it works</a>
       </div>
+      <p class="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>10 founding spots · price locked for life · cancel anytime</p>
+      <div class="chips"><span class="chip">LinkedIn</span><span class="chip">Instagram</span><span class="chip">Email</span><span class="chip">Live in 24 hours</span></div>
     </div>
-    <div class="stack" style="gap:12px">
-      <div class="video">Replace this box with your demo video (GHL Video element)</div>
-      <p class="muted" style="text-align:center;font-size:14px">Watch a lead come in, get a reply in seconds, and buy.</p>
+
+    <div>
+      <div class="phone" role="img" aria-label="Example conversation: the AI Closer replying to a LinkedIn lead">
+        <div class="top">
+          <div class="avatar" style="background:#0A66C2">in</div>
+          <div><b>LinkedIn conversation</b><small>Example of how the AI Closer talks</small></div>
+        </div>
+        <div class="msgs">
+          <div class="msg out">Hi Maria, saw your comment about wanting your team to use AI but not knowing where to start. What's the first task you'd hand to AI if you could?</div>
+          <div class="msg in">Honestly the weekly reports. They eat my Mondays. Do you have something for that?</div>
+          <div class="stamp">AI replied in under a minute</div>
+          <div class="msg out">That's exactly what week 2 of the program covers: turning a 3-hour report into a 20-minute review. Want the details and price?</div>
+          <div class="msg in">Yes please, send it over.</div>
+        </div>
+        <div class="bottom">
+          <span class="badge green">● Hot lead</span>
+          <span class="badge blue">Checkout link sent</span>
+        </div>
+      </div>
+      <p class="caption">Illustration. The AI writes from your offer and your own posts.</p>
+    </div>
+  </div></div>
+
+  <!-- STRIP -->
+  <div class="strip"><div class="wrap">
+    <div class="stat"><b>&lt; 60 s</b><span>reply to every lead, 24/7</span></div>
+    <div class="stat"><b>14 days</b><span>of follow-up</span></div>
+    <div class="stat"><b>0</b><span>contacts needed to start</span></div>
+    <div class="stat"><b>24 h</b><span>from setup form to live</span></div>
+  </div></div>
+
+  <!-- PROBLEM -->
+  <section><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">The problem</span>
+      <h2>Professionals want AI skills. They're not finding your program.</h2></div>
+    <div class="grid3">
+      <div class="card reveal"><div class="icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div>
+        <h3>Leads go cold</h3><p class="muted">Someone asks about your course at 11 pm. You answer the next day. They've moved on.</p></div>
+      <div class="card reveal"><div class="icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg></div>
+        <h3>No follow-up</h3><p class="muted">Most buyers need several touches. Nobody has time to chase every "maybe".</p></div>
+      <div class="card reveal"><div class="icon red"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v12H5.2L4 17.2z"/><path d="M8 9h8M8 12h5"/></svg></div>
+        <h3>You're stuck in the inbox</h3><p class="muted">Hours of DMs instead of creating content and teaching.</p></div>
     </div>
   </div></section>
 
-  <section class="white"><div class="wrap stack" style="gap:40px">
-    <h2 style="max-width:760px">Professionals want AI skills. They're not finding your program.</h2>
-    <div class="g3">
-      <div class="card"><h3>Leads go cold</h3><p class="muted">Someone asks about your course at 11 pm. You answer the next day. They've moved on.</p></div>
-      <div class="card"><h3>No follow-up</h3><p class="muted">Most buyers need several touches. Nobody has time to chase every "maybe".</p></div>
-      <div class="card"><h3>You're stuck in the inbox</h3><p class="muted">Hours of DMs instead of making content and courses.</p></div>
+  <!-- HOW -->
+  <section class="bg" id="how"><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">How it works</span>
+      <h2>Three steps. Then it runs on its own.</h2>
+      <p>You answer one short form. The AI does the finding, talking and following up.</p></div>
+    <div class="steps">
+      <div class="step reveal"><div class="n">1</div><h3>We set it up for you</h3>
+        <p class="muted">Tell us your program, price and buyer. Connect your LinkedIn with one secure link. Instagram and email too.</p>
+        <span class="time">5-minute form</span></div>
+      <div class="step reveal"><div class="n">2</div><h3>AI finds and talks to buyers</h3>
+        <p class="muted">It finds people who just commented on posts about your topic, starts the conversation in your voice and answers every reply in under a minute.</p>
+        <span class="time">Every day, automatically</span></div>
+      <div class="step reveal"><div class="n">3</div><h3>You get sales and a report</h3>
+        <p class="muted">Follow-ups for 14 days, then your own checkout link. Buyers pay you directly. Every Monday: replies, clicks and sales.</p>
+        <span class="time">Weekly report</span></div>
     </div>
   </div></section>
 
-  <section><div class="wrap stack" style="gap:40px">
-    <h2>How it works</h2>
-    <div class="g3">
-      <div class="stack" style="gap:12px"><div class="num">1</div><h3>We set it up for you</h3><p class="muted">Tell us your course, price and buyer. We connect your LinkedIn, Instagram and email. Live within 24 hours.</p></div>
-      <div class="stack" style="gap:12px"><div class="num">2</div><h3>AI finds and talks to your buyers</h3><p class="muted">It finds people who just showed interest in your topic, starts the conversation and replies in 60 seconds, in your voice. No contacts needed.</p></div>
-      <div class="stack" style="gap:12px"><div class="num">3</div><h3>You get sales and a weekly report</h3><p class="muted">Follow-ups for 14 days, then your checkout link. Every week: leads answered, sales closed.</p></div>
+  <!-- WHAT YOU GET -->
+  <section class="dark" id="get"><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">What you get</span>
+      <h2>A closer that never sleeps.</h2>
+      <p>Everything shows up in your own CRM, so you always see what the AI is doing.</p></div>
+    <div class="checks">
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>AI Closer on LinkedIn, Instagram and email</div>
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Replies to every lead in under 60 seconds, 24/7</div>
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>14-day follow-up until they buy or say no</div>
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>New buyers found daily from people engaging in your topic</div>
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>CRM with every lead, message and sale in one place</div>
+      <div class="check reveal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Alerts when a lead is hot or wants to talk to you personally</div>
     </div>
   </div></section>
 
-  <section class="black"><div class="wrap stack" style="gap:32px">
-    <h2>What you get</h2>
-    <div class="g2">
-      <p class="line">AI Closer on LinkedIn, Instagram and email</p>
-      <p class="line">Replies to every lead in 60 seconds, 24/7</p>
-      <p class="line">14-day follow-up until they buy or say no</p>
-      <p class="line">Finds new buyers from people engaging in your topic</p>
-      <p class="line">CRM with every lead and sale in one place</p>
-      <p class="line">Weekly report: leads answered, sales closed</p>
+  <!-- FIT -->
+  <section><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">Built for you if</span>
+      <h2>You teach professionals. You want more buyers.</h2></div>
+    <div class="fit">
+      <div class="card reveal"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/></svg></div><p>You teach AI skills to professionals, managers or teams</p></div>
+      <div class="card reveal"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg></div><p>Your program or cohort is $300 or more</p></div>
+      <div class="card reveal"><div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg></div><p>Starting from 0 contacts? Fine. The AI finds your buyers on LinkedIn.</p></div>
     </div>
   </div></section>
 
-  <section><div class="wrap stack">
-    <h2>Built for you if</h2>
-    <div class="g3">
-      <p class="card w" style="font-size:18px">You teach AI skills to professionals, managers or teams</p>
-      <p class="card w" style="font-size:18px">Your program or cohort is $300 or more</p>
-      <p class="card w" style="font-size:18px">Starting from 0 contacts? Fine. The AI finds your buyers on LinkedIn.</p>
-    </div>
-  </div></section>
-
-  <section class="white" id="pricing"><div class="wrap stack" style="gap:40px;max-width:1000px">
-    <div class="stack" style="gap:12px"><h2>Founding price. 10 spots.</h2>
-      <p class="muted" style="font-size:18px">After the first 10 clients, the price goes to $297/month.</p></div>
-    <div class="g2">
-      <div class="plan" style="border:2px solid #1E3FD8">
-        <p style="font-weight:600;color:#1E3FD8">MONTHLY</p>
+  <!-- PRICING -->
+  <section class="bg" id="pricing"><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">Pricing</span>
+      <h2>Founding price. 10 spots.</h2>
+      <p>After the first 10 clients, the monthly price goes to $297.</p></div>
+    <div class="plans">
+      <div class="plan main reveal"><span class="tag">Founding · 10 spots</span>
+        <p class="name">Monthly</p>
         <p class="price">$147<small>/month</small></p>
-        <p class="muted">Locked for life. Cancel anytime. Live within 24 hours.</p>
+        <p class="muted">Locked for life while you stay. Cancel anytime.</p>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Everything in "What you get"</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Live within 24 hours</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Optional Day-1 Buyer List: 300 ready prospects ($47)</li>
+        </ul>
         <a class="btn" href="/checkout">Start monthly</a>
       </div>
-      <div class="plan" style="background:#F6F6F2">
-        <p style="font-weight:600;color:#3A3F4B">YEARLY + DONE-FOR-YOU SETUP</p>
+      <div class="plan reveal">
+        <p class="name">Yearly + done-for-you setup</p>
         <p class="price">$1,497<small>/year</small></p>
         <p class="muted">Save $267. We write your replies, follow-ups and offer for you.</p>
-        <a class="btn dark" href="/checkout">Start yearly</a>
+        <ul>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Everything in Monthly</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>Done-for-you messaging and offer</li>
+          <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>One payment for the year</li>
+        </ul>
+        <a class="btn ghost" href="/checkout">Start yearly</a>
       </div>
     </div>
-    <div class="card" style="background:#EEF1FD"><h3 style="margin:0 0 8px">The guarantee</h3>
-      <p style="font-size:17px">No sale from the AI Closer in your first month? Your next month is free.</p></div>
+    <div class="guarantee reveal">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l8 3v6c0 5-3.4 9.3-8 11-4.6-1.7-8-6-8-11V5l8-3z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>
+      <div><b>The guarantee</b>No sale from the AI Closer in your first month? Your next month is free.</div>
+    </div>
   </div></section>
 
-  <section><div class="wrap stack" style="max-width:860px;gap:28px">
-    <h2>Questions</h2>
-    <div class="faq"><h3 style="margin:0">Do I need to do anything?</h3><p class="muted">Answer a short setup form. We connect everything. Then it runs on its own.</p></div>
-    <div class="faq"><h3 style="margin:0">Is it safe for my LinkedIn account?</h3><p class="muted">It starts slowly and stays inside safe daily limits for invites and messages, like a person would.</p></div>
-    <div class="faq"><h3 style="margin:0">Will it sound like a bot?</h3><p class="muted">It's trained on your course, your offer and how you write. Short, human replies. If someone asks for you personally, you get an alert.</p></div>
-    <div class="faq"><h3 style="margin:0">Can I cancel?</h3><p class="muted">Yes, anytime. Cancel and you lose your founding price.</p></div>
+  <!-- FAQ -->
+  <section id="faq"><div class="wrap">
+    <div class="head reveal"><span class="eyebrow">Questions</span><h2>Good questions.</h2></div>
+    <div class="faq">
+      <details><summary>Do I need to do anything?</summary><p>Answer a short setup form and connect your LinkedIn with one secure link. We set up everything else. Then it runs on its own and you watch the results in your CRM.</p></details>
+      <details><summary>Is it safe for my LinkedIn account?</summary><p>The AI starts slowly and stays inside safe daily limits for invitations and messages, like a person would, and only during working hours for new conversations. You log in on a secure page; we never see your password.</p></details>
+      <details><summary>Will it sound like a bot?</summary><p>No. It's trained on your program, your offer and posts you wrote, and it writes short, human messages. If someone asks to talk to you personally, or asks if it's automated, you get an alert and answer yourself.</p></details>
+      <details><summary>Who gets paid?</summary><p>You do. The AI sends buyers to your own checkout link, so they pay you directly.</p></details>
+      <details><summary>What is the Day-1 Buyer List?</summary><p>An optional $47 add-on: before your Closer goes live, the AI builds a list of about 300 professionals who just engaged with posts about your topic, so conversations start on day 1.</p></details>
+      <details><summary>Can I cancel?</summary><p>Yes, anytime. No contracts. If you cancel, you lose the founding price.</p></details>
+    </div>
   </div></section>
 
-  <section class="blue"><div class="wrap stack" style="align-items:center;text-align:center;gap:24px">
-    <h2>Get buyers talking to you from day 1.</h2>
-    <a class="btn light" href="/checkout">Claim a founding spot – $147/month</a>
+  <!-- FINAL CTA -->
+  <section style="padding-top:0"><div class="wrap">
+    <div class="final reveal">
+      <h2>Get buyers talking to you from day 1.</h2>
+      <p>10 founding spots at $147/month, locked for life.</p>
+      <a class="btn white" href="/checkout">Claim a founding spot
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+    </div>
   </div></section>
 
-  <div class="wrap" style="padding:32px;text-align:center;font-size:14px;color:#4A4F5C">dclgo.com · DCL AI Closer</div>
+  <footer><div class="wrap"><span>© DCL · DCL AI Closer</span><span>dclgo.com</span></div></footer>
 </div>
