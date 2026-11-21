@@ -45,6 +45,10 @@ class AccountDisconnected(LinkedInError):
     The client must reconnect through their Connect LinkedIn link."""
 
 
+class RateLimited(LinkedInError):
+    """Unipile/LinkedIn asked us to slow down (HTTP 429). Stop reading for now; try again next run."""
+
+
 DISCONNECT_HINTS = ("disconnected", "credentials", "checkpoint", "reconnect", "session expired", "invalid_session",
                     "account_restricted", "restricted")
 
@@ -128,6 +132,9 @@ class UnipileClient:
             r = httpx.request(method, self.base + path, headers=headers, timeout=60, **kwargs)
         except httpx.HTTPError as e:
             raise LinkedInError(f"Unipile connection error: {e}") from e
+        if r.status_code == 429:
+            raise RateLimited(f"Unipile {method} {path} -> 429 Too Many Requests (retry after "
+                              f"{r.headers.get('retry-after', '?')} s)")
         if r.status_code >= 400:
             message = f"Unipile {method} {path} -> {r.status_code}: {r.text[:300]}"
             if any(hint in r.text.lower() for hint in DISCONNECT_HINTS):

@@ -113,3 +113,24 @@ def test_reply_rate_by_source_in_stats(engine, client_id):
     with session_scope() as s:
         stats = engine.client_stats(s, s.get(Client, client_id))
     assert stats["reply_rate_by_source"]
+
+
+def test_profile_reads_are_paced_and_stop_on_rate_limit():
+    from closer.linkedin import RateLimited
+
+    class LimitedLinkedIn(FakeLinkedIn):
+        calls = 0
+
+        def get_profile(self, account_id, identifier):
+            self.calls += 1
+            if self.calls >= 2:
+                raise RateLimited("429 Too Many Requests")
+            return super().get_profile(account_id, identifier)
+
+    pauses = []
+    li = LimitedLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=pauses.append)
+    stats = engine.find_leads(make_client())
+    assert li.calls == 2 and stats["rate_limited"] is True  # stopped right after the first 429
+    assert pauses and all(2 <= p <= 5 for p in pauses)  # a few seconds between profile reads
+    assert stats["scored"] > 0  # leads are still scored and saved without the extra detail

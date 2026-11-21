@@ -70,6 +70,12 @@ def check_admin(x_admin_key: str | None = Header(default=None)):
 
 
 # ------------------------------------------------------------------ public
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return ("<h2>DCL AI Closer is running</h2><p>This is the AI's server - there is nothing to do here. "
+            "Leads and conversations are in GoHighLevel.</p><p><a href='/health'>Health check</a></p>")
+
+
 @app.get("/health")
 def health():
     """Server + database check. Railway uses this to decide if a new deploy is healthy."""

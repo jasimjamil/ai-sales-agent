@@ -87,7 +87,7 @@ class Settings(BaseSettings):
     posts_per_keyword: int = 5       # recent topic posts to mine per keyword per day
     use_post_search: bool = True     # find people who post/comment about the topic (strongest signal)
     use_reactions: bool = True       # also collect people who liked topic posts
-    enrich_profiles_per_day: int = 25  # read full profiles of the best candidates before scoring
+    enrich_profiles_per_day: int = 15  # read full profiles of the best candidates before scoring (paced)
     backlog_days: int = 3            # stop searching when this many days of leads are already waiting
     creator_posts_per_day: int = 3   # recent posts per creator the client's buyers follow
     buyer_list_size: int = 300       # the $47 Day-1 Buyer List add-on

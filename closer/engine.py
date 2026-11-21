@@ -14,6 +14,7 @@ The engine never decides safety rules itself - those live in safety.py.
 
 import copy
 import logging
+import random
 import re
 import time
 from dataclasses import dataclass
@@ -28,7 +29,7 @@ from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
 from .db import session_scope, utcnow
-from .linkedin import AccountDisconnected, LinkedInError, UnipileClient
+from .linkedin import AccountDisconnected, LinkedInError, RateLimited, UnipileClient
 from .models import (
     ACTIVE_CONVERSATION,
     CLOSED,
@@ -237,8 +238,10 @@ class Engine:
         keywords = _split(client.search_keywords)
         used_posts = set(state.get("used_posts", []))
 
+        limited = {"hit": False}
+
         def stopped() -> bool:
-            return client.linkedin_status == "disconnected"
+            return client.linkedin_status == "disconnected" or limited["hit"]
 
         def mine_post(social_id: str, label: str):
             if stopped():
@@ -251,6 +254,7 @@ class Engine:
                     for p in self.li.post_reactions(acc, social_id, label):
                         add(p)
             except LinkedInError as e:
+                limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
                 self._note_li_error(client, e)
                 log.warning("Reading post %s failed: %s", social_id, e)
 
@@ -262,6 +266,7 @@ class Engine:
                 try:
                     posts = self.li.search_posts(acc, kw, limit=s.posts_per_keyword)
                 except LinkedInError as e:
+                    limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
                     self._note_li_error(client, e)
                     log.warning("Post search '%s' failed: %s", kw, e)
                     continue
@@ -305,6 +310,7 @@ class Engine:
             try:
                 people, next_cursor = self.li.search_people(acc, limit=s.search_page_size, cursor=cursors.get(key), **kwargs)
             except LinkedInError as e:
+                limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
                 self._note_li_error(client, e)
                 log.warning("Search %s failed: %s", key, e)
                 continue
@@ -355,10 +361,17 @@ class Engine:
             fresh = fresh[: score_cap or s.leads_to_score_per_day]
             stats["new"] = len(fresh)
 
-            # Read full profiles of the top candidates so Claude scores from real detail, not just a headline
-            for p in fresh[: s.enrich_profiles_per_day]:
+            # Read full profiles of the top candidates so Claude scores from real detail, not just a headline.
+            # Slowly (a few seconds apart, like a person) and stop at the first "too many requests".
+            for n, p in enumerate(fresh[: s.enrich_profiles_per_day]):
+                if n:
+                    self.sleep(random.uniform(2, 5))
                 try:
                     full = self.li.get_profile(client.unipile_account_id, p.get("public_identifier") or p["id"])
+                except RateLimited as e:
+                    log.info("Profile reads paused for client %s: %s", client.id, e)
+                    stats["rate_limited"] = True
+                    break
                 except LinkedInError as e:
                     self._note_li_error(client, e)
                     log.debug("Profile read failed for %s: %s", p["id"], e)
