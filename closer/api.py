@@ -11,9 +11,9 @@ from datetime import datetime, timedelta, timezone
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select, text
 
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
@@ -68,8 +68,17 @@ def check_admin(x_admin_key: str | None = Header(default=None)):
 # ------------------------------------------------------------------ public
 @app.get("/health")
 def health():
+    """Server + database check. Railway uses this to decide if a new deploy is healthy."""
     s = get_settings()
-    return {"ok": True, "dry_run": s.dry_run, "fake_ai": s.fake_ai}
+    try:
+        with session_scope() as session:
+            session.execute(text("SELECT 1"))
+            clients = session.execute(select(func.count(Client.id))).scalar_one()
+        database = "ok"
+    except Exception as e:  # noqa: BLE001
+        log.error("Health check: database error: %s", e)
+        return JSONResponse(status_code=503, content={"ok": False, "database": f"error: {str(e)[:200]}"})
+    return {"ok": True, "database": database, "clients": clients, "dry_run": s.dry_run, "fake_ai": s.fake_ai}
 
 
 @app.get("/go/{token}")
