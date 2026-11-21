@@ -32,7 +32,7 @@ python scripts/demo.py                   # end-to-end demo, nothing sent
 uvicorn closer.api:app --reload          # local server
 python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
-                                         # buyer-list, guarantee
+                                         # buyer-list, guarantee, preview
 ```
 
 ## Safety switches (.env)
@@ -41,7 +41,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 43 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 44 tests, demo. `closer.cli preview <id>` shows sample AI
+  messages for a client (nothing saved/sent) - use it to check quality before going live.
+- No custom frontend: GHL is the UI (pipeline, notes, alerts, funnels for sales page/checkout/setup form).
 - ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create.
   Not yet verified: contact tags, opportunity stage update, Conversations send (Instagram/email).
 - ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;

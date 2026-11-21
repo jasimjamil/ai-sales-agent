@@ -169,3 +169,14 @@ def test_linkedin_sync_saves_the_clients_account(client_id, monkeypatch, capsys)
         c = s.get(Client, client_id)
         assert c.unipile_account_id == "acc-new" and c.linkedin_provider_id == "ACoAA123"
     assert "LinkedIn connected" in capsys.readouterr().out
+
+
+def test_preview_writes_samples_without_saving_anything(client_id, tmp_path, capsys):
+    from closer import cli
+
+    out = tmp_path / "preview.md"
+    assert cli.main(["preview", str(client_id), "--count", "2", "--out", str(out)]) == 0
+    text = out.read_text()
+    assert "Connection request note" in text and "Last follow-up" in text and "[checkout link]" in text
+    with session_scope() as s:
+        assert s.query(Lead).count() == 0  # nothing saved

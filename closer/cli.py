@@ -15,6 +15,7 @@
     python -m closer.cli linkedin-link 1 --direct  # secure Unipile login link (works before deploying)
     python -m closer.cli linkedin-sync 1           # after the client connected: find + save their account
     python -m closer.cli buyer-list 1              # build the Day-1 Buyer List (300 leads) now
+    python -m closer.cli preview 1 --out preview.md   # sample AI messages to check/show the client
     python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
@@ -51,6 +52,10 @@ def main(argv=None):
     gp.add_argument("--name", help="pipeline to use (default: the saved one, or 'DCL AI Closer')")
     gp.add_argument("--map", nargs="*", help='pick stages by hand, e.g. link_sent="Proposal Sent"')
     sub.add_parser("ghl-pipelines").add_argument("client_id", type=int)
+    pv = sub.add_parser("preview", help="sample messages written by the AI for this client (nothing is sent)")
+    pv.add_argument("client_id", type=int)
+    pv.add_argument("--count", type=int, default=2, help="how many sample leads")
+    pv.add_argument("--out", help="also save as a Markdown file to share with the client")
     for name in ("activate", "deactivate", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
     ll = sub.add_parser("linkedin-link")
@@ -104,6 +109,8 @@ def main(argv=None):
                 if c.buyer_list_ordered and not c.buyer_list_done_at:
                     print("Day-1 Buyer List ordered: it will be built within the hour (or run: buyer-list",
                           f"{c.id})")
+    elif args.cmd == "preview":
+        return _preview(args.client_id, args.count, args.out)
     elif args.cmd == "buyer-list":
         print(Engine().build_buyer_list(args.client_id))
     elif args.cmd == "guarantee":
@@ -280,6 +287,74 @@ def main(argv=None):
         e = Engine()
         with session_scope() as s:
             print(json.dumps(e.client_stats(s, s.get(Client, args.client_id)), indent=2))
+    return 0
+
+
+def _preview(client_id: int, count: int, out_path: str | None) -> int:
+    """Write sample messages for real or sample leads. Nothing is saved or sent."""
+    from .brain import BrainError
+    from .linkedin import demo_profiles
+    from .models import Message
+
+    engine = Engine()
+    with session_scope() as s:
+        client = s.get(Client, client_id)
+        s.expunge(client)
+        real = s.execute(select(Lead).where(Lead.client_id == client_id, Lead.status == "new")
+                         .order_by(Lead.score.desc()).limit(count)).scalars().all()
+        people = [dict(name=x.name, headline=x.headline, location=x.location, about=x.about, source=x.source,
+                       source_type=x.source_type, signal=x.intent_signal, angle=x.angle) for x in real]
+    if len(people) < count:  # no real leads yet: realistic samples
+        samples = demo_profiles("preview", count - len(people), "commented on a post about the topic", "post_comment",
+                                signal="Commented: I keep hearing about this but honestly don't know where to start.")
+        people += [dict(name=p["name"], headline=p["headline"], location=p["location"], about="", source=p["source"],
+                        source_type=p["source_type"], signal=p["signal"], angle="") for p in samples]
+
+    kind = "real AI (Claude)" if engine.brain.__class__.__name__ == "ClaudeBrain" else "FAKE AI (set ANTHROPIC_API_KEY)"
+    lines = [f"# Sample messages for {client.name}", "",
+             f"Written by the {kind}. Nothing was sent. Links show as a placeholder.", ""]
+    total = len(engine.settings.followup_schedule)
+
+    def say(text=""):
+        lines.append(text)
+        print(text)
+
+    for p in people:
+        lead = Lead(name=p["name"], headline=p["headline"], location=p["location"], about=p["about"],
+                    source=p["source"], source_type=p["source_type"], intent_signal=p["signal"], angle=p["angle"],
+                    status="contacted", token="PREVIEW")
+        lead.messages = []
+        try:
+            say(f"## {lead.name} - {lead.headline}")
+            if lead.intent_signal:
+                say(f"_Why now: {lead.intent_signal}_")
+            note = engine.brain.write_opener(client, lead, as_invite_note=True)
+            say(f"\n**Connection request note** ({len(note)} characters):\n> {note}")
+            opener = engine.brain.write_opener(client, lead, as_invite_note=False)
+            say(f"\n**First message** (if already connected):\n> {opener}")
+            lead.messages.append(Message(direction="out", kind="opener", text=opener))
+            f1 = engine.brain.write_followup(client, lead, 1, total, 2)
+            say(f"\n**Follow-up 1 of {total}** (day 2, no reply):\n> {f1}")
+            lead.messages.append(Message(direction="out", kind="followup", text=f1))
+            last = engine.fill_link(engine.brain.write_followup(client, lead, total, total, 14), lead, force=True)
+            say(f"\n**Last follow-up** (day 14):\n> {last}")
+            for question in ("Sounds interesting - how much is it and how does it work?",
+                             "Hmm, is this message automated?"):
+                lead.messages.append(Message(direction="in", kind="inbound", text=question))
+                d = engine.brain.decide_reply(client, lead)
+                answer = engine.fill_link(d.reply, lead, force=d.include_checkout_link) if d.reply else "(no reply)"
+                action = "handed to the client, nothing sent" if (d.needs_human or d.intent == "asked_if_ai") \
+                    else "sent automatically"
+                say(f"\n**Lead:** _{question}_\n**AI ({d.intent}, {action}):**\n> {answer}")
+                lead.messages.pop()
+            say("\n---\n")
+        except BrainError as e:
+            say(f"\nAI error: {e}")
+            return 1
+    if out_path:
+        with open(out_path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines).replace(engine.tracking_link(Lead(token="PREVIEW")), "[checkout link]"))
+        print(f"Saved to {out_path} - open it in VS Code (right-click > Open Preview) or send it to the client.")
     return 0
 
 
