@@ -155,20 +155,27 @@ def test_first_month_guarantee_flag(engine, client_id):
     assert g["days_live"] == 31 and g["sales_in_first_30_days"] == 0 and g["next_month_free"] is True
 
 
-def test_linkedin_sync_saves_the_clients_account(client_id, monkeypatch, capsys):
+def test_linkedin_sync_saves_the_only_free_account(client_id, monkeypatch, capsys):
     from closer import cli
     from closer.linkedin import UnipileClient
 
     monkeypatch.setattr(UnipileClient, "configured", property(lambda self: True))
-    monkeypatch.setattr(UnipileClient, "list_accounts", lambda self: [
-        {"id": "acc-other", "name": "99", "provider_id": "", "username": "", "created_at": "1"},
-        {"id": "acc-new", "name": str(client_id), "provider_id": "ACoAA123", "username": "sara-ahmed",
-         "created_at": "2"}])
+    accounts = [{"id": "acc_taken", "name": "Other Coach", "provider_id": "", "username": "", "created_at": "1"},
+                {"id": "acc_new", "name": "Sara Ahmed", "provider_id": "", "username": "", "created_at": "2"}]
+    monkeypatch.setattr(UnipileClient, "list_accounts", lambda self: accounts)
+    with session_scope() as s:
+        s.add(Client(name="Other", unipile_account_id="acc_taken"))
     assert cli.main(["linkedin-sync", str(client_id)]) == 0
     with session_scope() as s:
         c = s.get(Client, client_id)
-        assert c.unipile_account_id == "acc-new" and c.linkedin_provider_id == "ACoAA123"
+        assert c.unipile_account_id == "acc_new" and c.linkedin_status == "ok"
     assert "LinkedIn connected" in capsys.readouterr().out
+    # Two free accounts: it asks instead of guessing
+    accounts.append({"id": "acc_third", "name": "Someone", "provider_id": "", "username": "", "created_at": "3"})
+    with session_scope() as s:
+        s.get(Client, client_id).unipile_account_id = ""
+    assert cli.main(["linkedin-sync", str(client_id)]) == 1
+
 
 
 def test_preview_writes_samples_without_saving_anything(client_id, tmp_path, capsys):

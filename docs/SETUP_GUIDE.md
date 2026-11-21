@@ -135,23 +135,23 @@ still recommended, so AI leads don't mix with the client's own deals and automat
 
 ---
 
-## 4. Unipile (LinkedIn connection)
+## 4. Unipile (LinkedIn connection) — API v2
 
 1. Sign up at unipile.com (paid; priced per connected account).
-2. In the dashboard copy your **DSN** (like `api8.unipile.com:13851`) and create an **API key**.
-   Put both in `.env` (`UNIPILE_DSN`, `UNIPILE_API_KEY`).
-3. Webhooks (after deploy, step 7) — create three webhooks in the Unipile dashboard (or via API), all to
-   `YOUR_URL/webhooks/unipile?secret=YOUR_WEBHOOK_SECRET`:
-   - Source **messaging** (new messages) → the AI replies within a minute
-   - Source **users** (new relations / accepted invites)
-   - Source **account status** → if LinkedIn logs the client out, the AI pauses on LinkedIn, the client gets
-     their reconnect link by email and you get an alert (`ALERT_EMAIL`)
-4. Each client's LinkedIn must be connected to Unipile. Two ways:
-   - **Quick (for you / first clients):** in the Unipile dashboard click **Connect account → LinkedIn**,
-     log in, then copy the new account's **ID** and save it:
-     `python -m closer.cli set 1 unipile_account_id=THE_ID`
-   - **Self-service (after deploy):** generate a link with `python -m closer.cli linkedin-link 1` and send it
-     to the client; when they connect, the account id is saved automatically.
+2. In the dashboard, in the **same workspace where accounts will be linked**, create an **API key**. Put it in
+   `.env` and Railway as `UNIPILE_API_KEY`, and `UNIPILE_DSN=https://api.unipile.com/v2/`.
+   Check: `python -m closer.cli linkedin-test`.
+3. Webhook (after deploy, step 7) — one command registers it for all events we use (new messages, accepted
+   invitations, account disconnected/reconnected):
+   ```bash
+   python -m closer.cli unipile-webhook
+   ```
+   Optional: put the `UNIPILE_WEBHOOK_SECRET` it prints into Railway Variables (signature check).
+4. Each client's LinkedIn must be connected to Unipile:
+   - **Client self-service (recommended):** send them `python -m closer.cli linkedin-link <id>`. They log in on
+     Unipile's secure page; afterwards they land on `/linkedin-connected` and the account is saved automatically.
+   - **DCL's own account:** Unipile dashboard → **Link Account → LinkedIn**, then
+     `python -m closer.cli linkedin-sync <id>` (saves the one account not used by another client).
 
 > The Unipile endpoints are in `closer/linkedin.py`. Check them against developer.unipile.com before
 > going live (see step 9).

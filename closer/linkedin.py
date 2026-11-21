@@ -1,16 +1,16 @@
-"""LinkedIn access through Unipile (https://www.unipile.com).
+"""LinkedIn access through Unipile API v2 (https://developer.unipile.com/v2.0).
 
-Every Unipile endpoint used by the system is in this one file. If Unipile changes
-something, this is the only place to update. Endpoints follow Unipile's v1 REST API;
-check them against https://developer.unipile.com before going live.
+Every Unipile endpoint used by the system is in this one file. The v2 reference pages are in
+docs/unipile/ (downloaded with scripts/fetch_unipile_docs.sh). In v2 every LinkedIn route is
+scoped to the connected account: /v2/{account_id}/...
 
 Lead sources:
   search_people   keyword people search, or a saved LinkedIn / Sales Navigator search URL (paginated)
   search_posts    recent posts about the client's topic (authors are warm leads)
   post_comments   people who commented on a post (their comment = buying signal)
   post_reactions  people who liked a post
-  creator_posts   recent posts of creators the client's buyers follow (their commenters are leads)
-  get_profile     full profile of a candidate (about, current role) for better scoring
+  creator_posts   recent posts of creators the client's buyers follow
+  get_profile     full profile of a candidate (headline, about) for better scoring
 
 DRY_RUN=true  -> sends are only logged (reads still use Unipile if keys are set)
 no Unipile keys -> demo profiles are returned so you can test lead finding
@@ -27,6 +27,14 @@ from .config import get_settings
 
 log = logging.getLogger(__name__)
 
+DEFAULT_BASE = "https://api.unipile.com/v2"
+
+# Webhook events this app listens to (Unipile v2 event types)
+WEBHOOK_EVENTS = [
+    "message.new", "relation.new", "account.add", "account.reconnect", "account.remove",
+    "account.status.running", "account.status.disconnected", "account.status.errored",
+]
+
 
 class LinkedInError(Exception):
     pass
@@ -41,24 +49,32 @@ DISCONNECT_HINTS = ("disconnected", "credentials", "checkpoint", "reconnect", "s
                     "account_restricted", "restricted")
 
 
+def _items(data) -> list:
+    """v2 lists come as {"object": ..., "data": [...], "next_cursor": ...}."""
+    if isinstance(data, list):
+        return data
+    if isinstance(data, dict):
+        return data.get("data") or data.get("items") or []
+    return []
+
+
 def _normalize_person(item: dict, source: str, source_type: str, signal: str = "") -> dict | None:
-    """Turn a Unipile person object into our standard profile dict."""
-    if not isinstance(item, dict):
+    """Turn a Unipile v2 user / search result into our standard profile dict."""
+    if not isinstance(item, dict) or not item.get("id"):
         return None
-    pid = item.get("provider_id") or item.get("id") or item.get("member_id")
-    if not pid:
+    if item.get("type") in ("organization", "other"):  # company pages are not leads
         return None
-    name = item.get("name") or " ".join(x for x in (item.get("first_name"), item.get("last_name")) if x)
-    distance = str(item.get("network_distance") or item.get("distance") or "").upper()
+    name = item.get("display_name") or " ".join(x for x in (item.get("first_name"), item.get("last_name")) if x)
+    specifics = item.get("specifics") if isinstance(item.get("specifics"), dict) else {}
+    distance = str(item.get("network_distance") or specifics.get("network_distance") or "").upper()
     public_id = item.get("public_identifier") or ""
     return {
-        "id": pid,
+        "id": item["id"],
         "public_identifier": public_id,
         "name": name or "",
-        "headline": item.get("headline") or item.get("occupation") or "",
+        "headline": item.get("headline") or item.get("description") or "",
         "location": item.get("location") or "",
-        "profile_url": item.get("public_profile_url") or item.get("profile_url")
-        or (f"https://www.linkedin.com/in/{public_id}" if public_id else ""),
+        "profile_url": item.get("profile_url") or (f"https://www.linkedin.com/in/{public_id}" if public_id else ""),
         "is_connected": distance in ("FIRST_DEGREE", "DISTANCE_1", "1"),
         "source": source,
         "source_type": source_type,
@@ -76,31 +92,35 @@ def creator_slug(creator: str) -> str | None:
     return creator.lstrip("@") if creator and " " not in creator and "/" not in creator else None
 
 
-def social_id_from_url(post_url: str) -> str | None:
-    m = re.search(r"activity[-:](\d+)", post_url or "")
-    return f"urn:li:activity:{m.group(1)}" if m else None
+def native_post_id(post_url: str) -> str | None:
+    """LinkedIn post URL -> native id accepted by Unipile 'Get a Post' (e.g. 'activity:746125...')."""
+    m = re.search(r"(activity|ugcPost|share)[-:](\d{10,})", post_url or "")
+    return f"{m.group(1)}:{m.group(2)}" if m else None
+
+
+social_id_from_url = native_post_id  # old name, kept for compatibility
 
 
 class UnipileClient:
     def __init__(self, dsn: str | None = None, api_key: str | None = None):
         s = get_settings()
-        raw = (dsn or s.unipile_dsn).strip().rstrip("/")
-        self.api_key = api_key or s.unipile_api_key
+        raw = (dsn if dsn is not None else s.unipile_dsn).strip().rstrip("/")
+        self.api_key = api_key if api_key is not None else s.unipile_api_key
         self.dry_run = s.dry_run
-        if raw.startswith("http"):
-            # Full API address from the dashboard, e.g. https://api.unipile.com/v2
-            self.base = raw
-            self.dsn = raw.split("://", 1)[1].split("/", 1)[0]
-        else:
-            # Older accounts: DSN like api8.unipile.com:13851
-            self.dsn = raw
-            self.base = f"https://{raw}/api/v1"
+        if not raw:
+            raw = DEFAULT_BASE if self.api_key else ""
+        if raw and not raw.startswith("http"):
+            raw = "https://" + raw
+        if raw and "/v2" not in raw:
+            raw = raw.split("/api/v1")[0] + "/v2"  # older DSN-style values -> v2 on the same host
+        self.base = raw
+        self.dsn = raw.split("://", 1)[-1].split("/", 1)[0] if raw else ""
 
     @property
     def configured(self) -> bool:
-        return bool(self.dsn and self.api_key)
+        return bool(self.base and self.api_key)
 
-    def _request(self, method: str, path: str, **kwargs) -> dict:
+    def _request(self, method: str, path: str, **kwargs):
         if not self.configured:
             raise LinkedInError("Unipile is not configured (UNIPILE_DSN / UNIPILE_API_KEY)")
         headers = {"X-API-KEY": self.api_key, "accept": "application/json"}
@@ -124,30 +144,46 @@ class UnipileClient:
         source_type = "search_url" if search_url else "keyword_search"
         if not self.configured:
             return demo_profiles(keywords or search_url, limit, label, source_type), None
-        params = {"account_id": account_id, "limit": limit}
-        if cursor:
-            params["cursor"] = cursor
-        body = {"url": search_url} if search_url else {"api": api, "category": "people", "keywords": keywords}
-        data = self._request("POST", "/linkedin/search", params=params, json=body)
-        people = [_normalize_person(i, label, source_type) for i in data.get("items", [])]
-        return [p for p in people if p], data.get("cursor")
+        params = {"cursor": cursor} if cursor else {}
+        if search_url:
+            product = "sales-navigator/" if "/sales/" in search_url else ""
+            params["limit"] = limit
+            data = self._request("POST", f"/{account_id}/linkedin/{product}search", params=params,
+                                 json={"url": search_url})
+        elif api == "sales_navigator":
+            data = self._request("POST", f"/{account_id}/linkedin/sales-navigator/search/people", params=params,
+                                 json={"keywords": keywords})
+        else:
+            data = self._request("POST", f"/{account_id}/linkedin/search/people", params=params,
+                                 json={"keywords": keywords})
+        people = [_normalize_person(i, label, source_type) for i in _items(data)]
+        return [p for p in people if p][:limit], (data or {}).get("next_cursor")
 
     def search_posts(self, account_id: str, keywords: str, limit: int = 10) -> list[dict]:
-        """Recent posts about a topic. Returns [{social_id, text, author (profile dict)}]."""
+        """Recent posts about a topic (past week). Returns [{social_id, text, author (profile dict)}]."""
         if not self.configured:
             return demo_posts(keywords, min(limit, 2))
-        data = self._request("POST", "/linkedin/search", params={"account_id": account_id, "limit": limit},
-                             json={"api": "classic", "category": "posts", "keywords": keywords})
+        data = self._request("POST", f"/{account_id}/linkedin/search/posts", params={"limit": limit},
+                             json={"keywords": keywords, "sort_by": "DATE", "date_posted": "PAST_WEEK"})
         posts = []
-        for item in data.get("items", []):
-            social_id = item.get("social_id") or social_id_from_url(item.get("share_url", "")) or item.get("id")
-            if not social_id:
+        for item in _items(data):
+            if not item.get("id"):
                 continue
             text = (item.get("text") or "")[:300]
             author = _normalize_person(item.get("author") or {}, f"posted about '{keywords}'", "post_author",
                                        signal=f"Wrote a post: {text}")
-            posts.append({"social_id": social_id, "text": text, "author": author})
+            posts.append({"social_id": item["id"], "text": text, "author": author})
         return posts
+
+    def resolve_post_id(self, account_id: str, post_url: str) -> str | None:
+        """A post URL the client picked -> Unipile post id (needed to read its comments)."""
+        native = native_post_id(post_url)
+        if not native:
+            return None
+        if not self.configured:
+            return native
+        data = self._request("GET", f"/{account_id}/posts/{native}")
+        return (data or {}).get("id")
 
     def creator_posts(self, account_id: str, creator: str, limit: int = 3) -> list[dict]:
         """Recent posts of a creator the client's buyers follow. Returns [{social_id, text, creator}]."""
@@ -157,26 +193,24 @@ class UnipileClient:
         if not self.configured:
             return [{"social_id": f"urn:li:activity:{2000 + i}", "text": f"{slug} post {i}", "creator": slug}
                     for i in range(min(limit, 2))]
-        profile = self._request("GET", f"/users/{slug}", params={"account_id": account_id})
-        provider_id = profile.get("provider_id") or slug
-        name = " ".join(x for x in (profile.get("first_name"), profile.get("last_name")) if x) or slug
-        data = self._request("GET", f"/users/{provider_id}/posts", params={"account_id": account_id, "limit": limit})
-        posts = []
-        for item in data.get("items", [])[:limit]:
-            social_id = item.get("social_id") or social_id_from_url(item.get("share_url", "")) or item.get("id")
-            if social_id:
-                posts.append({"social_id": social_id, "text": (item.get("text") or "")[:300], "creator": name})
-        return posts
+        profile = self._request("GET", f"/{account_id}/users/{slug}")
+        user_id = (profile or {}).get("id") or slug
+        name = (profile or {}).get("display_name") or slug
+        data = self._request("GET", f"/{account_id}/users/{user_id}/posts", params={"limit": limit})
+        return [{"social_id": item["id"], "text": (item.get("text") or "")[:300], "creator": name}
+                for item in _items(data)[:limit] if item.get("id")]
 
     def post_comments(self, account_id: str, social_id: str, label: str, limit: int = 50) -> list[dict]:
         """People who commented on a post. Their comment is saved as the buying signal."""
         if not self.configured:
             return demo_profiles(social_id, 3, label, "post_comment", signal="Commented: I really need to learn this")
-        data = self._request("GET", f"/posts/{social_id}/comments", params={"account_id": account_id, "limit": limit})
+        data = self._request("GET", f"/{account_id}/posts/{social_id}/comments", params={"limit": limit})
         out = []
-        for c in data.get("items", []):
-            author = c.get("author_details") or c.get("author") or {}
-            p = _normalize_person(author, label, "post_comment", signal=f"Commented: {(c.get('text') or '')[:300]}")
+        for c in _items(data):
+            if c.get("is_sender"):
+                continue  # the client's own comment
+            p = _normalize_person(c.get("author") or {}, label, "post_comment",
+                                  signal=f"Commented: {(c.get('text') or '')[:300]}")
             if p:
                 out.append(p)
         return out
@@ -185,26 +219,24 @@ class UnipileClient:
         """People who liked/reacted to a post (weaker signal than a comment)."""
         if not self.configured:
             return demo_profiles(social_id + "r", 2, label, "post_reaction", signal="Liked a post about the topic")
-        data = self._request("GET", f"/posts/{social_id}/reactions", params={"account_id": account_id, "limit": limit})
+        data = self._request("GET", f"/{account_id}/posts/{social_id}/reactions", params={"limit": limit})
         out = []
-        for r in data.get("items", []):
-            p = _normalize_person(r.get("author") or r, label, "post_reaction", signal="Liked a post about the topic")
+        for r in _items(data):
+            if r.get("is_sender"):
+                continue
+            p = _normalize_person(r.get("sender") or {}, label, "post_reaction", signal="Liked a post about the topic")
             if p:
                 out.append(p)
         return out
 
     def get_profile(self, account_id: str, identifier: str) -> dict | None:
-        """Full profile: adds 'about' and current role, used for better scoring."""
+        """Full profile: adds 'about' (LinkedIn summary) for better scoring. identifier = id or public name."""
         if not self.configured:
             return None
-        data = self._request("GET", f"/users/{identifier}", params={"account_id": account_id})
-        p = _normalize_person(data, "profile", "profile")
+        data = self._request("GET", f"/{account_id}/users/{identifier}")
+        p = _normalize_person(data or {}, "profile", "profile")
         if p:
-            role = ""
-            exp = data.get("work_experience") or data.get("experience") or []
-            if exp and isinstance(exp[0], dict):
-                role = f"{exp[0].get('position', '')} at {exp[0].get('company', '')}".strip(" at")
-            p["about"] = " | ".join(x for x in ((data.get("summary") or "")[:600], role) if x)
+            p["about"] = ((data or {}).get("bio") or "")[:600]
         return p
 
     # ----- sending (blocked in DRY_RUN) -----------------------------------
@@ -212,91 +244,69 @@ class UnipileClient:
         if self.dry_run or not self.configured:
             log.info("[DRY_RUN] invite -> %s | note: %s", provider_id, note)
             return
-        body = {"provider_id": provider_id, "account_id": account_id}
+        body = {"user_id": provider_id}
         if note:
             body["message"] = note[:300]
-        self._request("POST", "/users/invite", json=body)
+        self._request("POST", f"/{account_id}/users/me/relation-requests", json=body)
 
     def start_chat(self, account_id: str, provider_id: str, text: str) -> str:
         """Send the first chat message to a 1st-degree connection. Returns the chat id."""
         if self.dry_run or not self.configured:
             log.info("[DRY_RUN] new chat -> %s | %s", provider_id, text)
             return f"dry-chat-{uuid.uuid4().hex[:8]}"
-        # multipart/form-data, as Unipile expects for messages
-        files = {"account_id": (None, account_id), "attendees_ids": (None, provider_id), "text": (None, text)}
-        data = self._request("POST", "/chats", files=files)
-        return data.get("chat_id") or data.get("id") or ""
+        data = self._request("POST", f"/{account_id}/chats/send", json={"users_ids": provider_id, "text": text})
+        return (data or {}).get("chat_id", "")
 
     def send_message(self, account_id: str, chat_id: str, text: str) -> None:
         if self.dry_run or not self.configured:
             log.info("[DRY_RUN] message in chat %s | %s", chat_id, text)
             return
-        self._request("POST", f"/chats/{chat_id}/messages", files={"text": (None, text)})
+        self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json={"text": text})
+
+    def chat_partner(self, account_id: str, chat_id: str) -> str:
+        """The other person's user id in a 1-to-1 chat."""
+        if not self.configured or not chat_id:
+            return ""
+        return (self._request("GET", f"/{account_id}/chats/{chat_id}") or {}).get("user_id") or ""
 
     # ----- setup helpers -----------------------------------------------------
     def list_accounts(self) -> list[dict]:
-        """All LinkedIn accounts connected to your Unipile workspace."""
-        data = self._request("GET", "/accounts")
-        if isinstance(data, list):
-            items = data
-        else:
-            items = data.get("items") or data.get("data") or data.get("accounts") or data.get("results") or []
+        """All LinkedIn accounts connected to this Unipile workspace."""
         out = []
-        for item in items:
+        for item in _items(self._request("GET", "/accounts")):
             if not isinstance(item, dict):
                 continue
-            provider = item.get("type") or item.get("provider") or item.get("provider_type") or ""
+            provider = item.get("provider") or item.get("type") or ""
             kind = str(provider.get("type", provider) if isinstance(provider, dict) else provider).upper()
             if kind and "LINKEDIN" not in kind:
                 continue
-            im = (item.get("connection_params") or {}).get("im") or {}
             out.append({"id": item.get("id") or item.get("account_id") or "", "name": str(item.get("name", "")),
-                        "provider_id": im.get("id") or "", "username": im.get("username") or im.get("publicIdentifier") or "",
-                        "created_at": item.get("created_at", "")})
+                        "provider_id": "", "username": "", "created_at": str(item.get("created_at", ""))})
         return out
 
     def raw_accounts(self):
-        """Unipile's unprocessed answer for GET /accounts (to debug API versions)."""
+        """Unipile's unprocessed answer for GET /accounts (to debug)."""
         return self._request("GET", "/accounts")
 
-    def hosted_auth_link(self, name: str, notify_url: str, success_url: str, expires_iso: str) -> str:
-        """Link a client opens to connect their LinkedIn account to Unipile.
-        v1 and v2 use different paths, so the known variants are tried in order."""
-        body = {
-            "type": "create",
-            "providers": ["LINKEDIN"],
-            "api_url": self.base.rsplit("/api/v1", 1)[0] if "/api/v1" in self.base else f"https://{self.dsn}",
-            "expiresOn": expires_iso,
-            "name": name,
-            "notify_url": notify_url,
-            "success_redirect_url": success_url,
-        }
-        errors = []
-        for path in ("/accounts/hosted", "/accounts/hosted/link", "/accounts/link", "/accounts/hosted-auth",
-                     "/hosted/accounts/link"):
-            try:
-                data = self._request("POST", path, json=body)
-            except LinkedInError as e:
-                errors.append(str(e))
-                text = str(e)
-                # wrong route for this API version -> try the next one; real errors stop here
-                if any(code in text for code in ("-> 404", "-> 405")) or "params/account_id" in text:
-                    continue
-                raise
-            url = data.get("url") or data.get("link") or (data.get("data") or {}).get("url", "")
-            if url:
-                return url
-            errors.append(f"{path}: no url in response {str(data)[:200]}")
-        raise LinkedInError("Could not create a hosted login link. Tried:\n  " + "\n  ".join(errors))
-
-    def create_webhook(self, request_url: str, source: str, name: str, secret: str) -> dict:
-        """source='messaging' for new messages, 'users' for accepted invitations."""
-        return self._request("POST", "/webhooks", json={
-            "request_url": request_url,
-            "source": source,
-            "name": name,
-            "headers": [{"key": "X-Webhook-Secret", "value": secret}, {"key": "Content-Type", "value": "application/json"}],
+    def hosted_auth_link(self, state: str, redirect_uri: str, expires_iso: str) -> str:
+        """Secure Unipile page where a client logs in to their own LinkedIn.
+        After login Unipile sends them to redirect_uri?account_id=...&state=..."""
+        data = self._request("POST", "/auth/link", json={
+            "providers": "linkedin",
+            "expires_on": expires_iso,
+            "redirect_uri": redirect_uri,
+            "state": state,
         })
+        return (data or {}).get("link", "")
+
+    def create_webhook(self, url: str, description: str = "DCL AI Closer") -> dict:
+        """Register one endpoint for all the events we use. Returns Unipile's answer (includes its signing secret)."""
+        return self._request("POST", "/webhooks/endpoints/", json={
+            "url": url, "trigger_events": WEBHOOK_EVENTS, "description": description,
+        })
+
+    def list_webhooks(self) -> list[dict]:
+        return _items(self._request("GET", "/webhooks/endpoints"))
 
 
 # ----- demo data for testing without Unipile -----------------------------------

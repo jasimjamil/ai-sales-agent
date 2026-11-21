@@ -19,6 +19,7 @@
     python -m closer.cli guarantee                 # who gets a free month (no sale in first 30 days)
     python -m closer.cli status                    # health of every client: LinkedIn, warm-up, today, errors
     python -m closer.cli rotate-db-password        # new database password (if the old one was shared)
+    python -m closer.cli unipile-webhook           # register the Unipile webhook (messages, accepts, status)
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
@@ -50,6 +51,7 @@ def main(argv=None):
     sub.add_parser("guarantee")
     sub.add_parser("status")
     sub.add_parser("rotate-db-password")
+    sub.add_parser("unipile-webhook")
     lt = sub.add_parser("linkedin-test")
     lt.add_argument("--raw", action="store_true", help="show Unipile's raw answer (to debug)")
     gp = sub.add_parser("ghl-pipeline")
@@ -120,6 +122,27 @@ def main(argv=None):
                           f"{c.id})")
     elif args.cmd == "status":
         return _status()
+    elif args.cmd == "unipile-webhook":
+        st = get_settings()
+        base = st.public_base_url.rstrip("/")
+        if not base.startswith("https://") or "localhost" in base:
+            print("Set PUBLIC_BASE_URL in .env to your Railway address (https://...) first.")
+            return 1
+        url = f"{base}/webhooks/unipile?secret={st.webhook_secret}"
+        li = Engine().li
+        try:
+            existing = [w for w in li.list_webhooks() if str(w.get("url", "")).startswith(f"{base}/webhooks/unipile")]
+            if existing:
+                print(f"Already registered (id {existing[0].get('id')}). Nothing to do.")
+                return 0
+            created = li.create_webhook(url)
+        except LinkedInError as e:
+            print("Unipile error:", e)
+            return 1
+        print(f"Webhook registered (id {created.get('id')}) for: {', '.join(created.get('trigger_events', []))}")
+        if created.get("secret"):
+            print("\nOptional extra security: add this to Railway Variables (and .env):")
+            print(f"  UNIPILE_WEBHOOK_SECRET={created['secret']}")
     elif args.cmd == "rotate-db-password":
         return _rotate_db_password()
     elif args.cmd == "preview":
@@ -199,31 +222,29 @@ def main(argv=None):
     elif args.cmd == "linkedin-link":
         st = get_settings()
         base = st.public_base_url.rstrip("/")
-        local = "localhost" in base or "127.0.0.1" in base
         with session_scope() as s:
             c = s.get(Client, args.client_id)
             token, name = c.public_token, c.name
-        if args.direct or local:
+        if args.direct:
             li = Engine().li
             if not li.configured:
                 print("Add UNIPILE_DSN and UNIPILE_API_KEY to .env first.")
                 return 1
             expires = (datetime.now(timezone.utc) + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
             try:
-                url = li.hosted_auth_link(name=str(args.client_id),
-                                          notify_url=f"{base}/webhooks/unipile?secret={st.webhook_secret}",
-                                          success_url="https://www.linkedin.com", expires_iso=expires)
+                url = li.hosted_auth_link(state=token, redirect_uri=f"{base}/linkedin-connected", expires_iso=expires)
             except LinkedInError as e:
                 print("Unipile error:", e)
                 return 1
-            print(f"Send this secure link to {name} (valid 24 hours). They log in to THEIR LinkedIn on")
-            print("Unipile's page - you never see their password:\n")
-            print(f"  {url}\n")
-            print(f"When they say it's done, run:  python -m closer.cli linkedin-sync {args.client_id}")
+            print(f"Secure Unipile login link for {name} (valid 24 hours):\n\n  {url}\n")
         else:
-            print(f"Send this personal link to {name} (it opens a secure LinkedIn login, the account is saved")
-            print("automatically when they finish):\n")
-            print(f"  {base}/connect/{token}")
+            if "localhost" in base or "127.0.0.1" in base:
+                print("PUBLIC_BASE_URL in .env is localhost - set it to your Railway address first.")
+                return 1
+            print(f"Send this personal link to {name}. It opens a secure LinkedIn login (they never share their")
+            print("password with you), and their account is saved automatically when they finish:\n")
+            print(f"  {base}/connect/{token}\n")
+            print("Valid any time - each click creates a fresh secure login.")
     elif args.cmd == "linkedin-test":
         li = Engine().li
         if not li.configured:
@@ -258,16 +279,19 @@ def main(argv=None):
         except LinkedInError as e:
             print("Unipile error:", e)
             return 1
-        mine = [a for a in accounts if a["name"] == str(args.client_id)]
-        if not mine:
-            print(f"No LinkedIn account named '{args.client_id}' (a link made in the Unipile dashboard has no name).")
-            if accounts:
-                print("Accounts in your Unipile workspace:")
-                for a in accounts:
-                    print(f"  id={a['id']}  name={a['name']}  {a['username']}  connected {a['created_at']}")
-                print(f"Save the client's one:  python -m closer.cli set {args.client_id} unipile_account_id=ID")
+        with session_scope() as s:
+            taken = {a for a in s.execute(select(Client.unipile_account_id)
+                                          .where(Client.id != args.client_id)).scalars() if a}
+        free = [a for a in accounts if a["id"] not in taken]
+        if len(free) != 1:
+            print("LinkedIn accounts in Unipile not used by another client:" if free else
+                  "No free LinkedIn account in Unipile (connect one first).")
+            for a in free:
+                print(f"  id={a['id']}  name={a['name']}  connected {a['created_at']}")
+            if free:
+                print(f"Save the right one:  python -m closer.cli set {args.client_id} unipile_account_id=ID")
             return 1
-        acc = sorted(mine, key=lambda a: a["created_at"])[-1]  # newest if they connected twice
+        acc = free[0]
         with session_scope() as s:
             c = s.get(Client, args.client_id)
             c.unipile_account_id = acc["id"]

@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     # (older accounts show a DSN like "api8.unipile.com:13851" - both work)
     unipile_dsn: str = ""
     unipile_api_key: str = ""
+    # Optional: the signing secret Unipile shows for the webhook endpoint (extra check on every delivery)
+    unipile_webhook_secret: str = ""
 
     # --- Public URL of this server (for tracking links and webhooks) ----
     public_base_url: str = "http://localhost:8000"

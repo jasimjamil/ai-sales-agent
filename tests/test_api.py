@@ -33,13 +33,14 @@ def test_unipile_message_webhook_triggers_reply(engine, client_id):
     engine.send_outreach(client_id, pace=False)
     with session_scope() as s:
         lead = s.query(Lead).filter(Lead.status == "contacted").first()
-        payload = {"event": "message_received", "account_id": "acc-1", "chat_id": lead.chat_id,
-                   "message_id": "wh-1", "message": "What does it cost?",
-                   "sender": {"attendee_provider_id": lead.provider_id, "attendee_name": lead.name}}
+        payload = {"type": "message.new", "account_id": "acc-1",
+                   "payload": {"object": "Message", "id": "wh-1", "chat_id": lead.chat_id,
+                               "sender_id": lead.provider_id, "text": "What does it cost?",
+                               "is_sender": False, "is_event": False}}
         lead_id = lead.id
     c = make_client(engine)
     r = c.post("/webhooks/unipile", headers=H, json=payload)
-    assert r.json()["lead_id"] == lead_id
+    assert r.json()["received"] == "message.new"
     with session_scope() as s:  # background task already ran (TestClient runs it before returning)
         assert s.get(Lead, lead_id).status == "link_sent"
 

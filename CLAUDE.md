@@ -41,7 +41,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 57 tests, demo. `closer.cli preview <id>` shows sample AI
+- ✅ Claude brain, engine, safety, scheduler, CLI, 71 tests, demo. `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.
 - ✅ Reliability: LinkedIn warm-up caps (`safety.invite_cap`/`message_cap`), quality guard on every AI message
   (`quality.py`, one rewrite then hand-over), LinkedIn disconnect detection + alerts (`alerts.py`,
@@ -54,12 +54,14 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;
   stages re-read automatically if the client edits the pipeline).
 - `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
-- ⚠️ **Unipile: the account is on API v2** (`https://api.unipile.com/v2`). `GET /accounts` works.
-  The rest of `linkedin.py` was written for v1 (DSN + `/api/v1/...`) and must be ported to v2:
-  in v2 most routes are account-scoped (`/{account_id}/...`, ids start with `acc_`), and the hosted-auth
-  link route is unknown (all guesses returned `params/account_id must match ^acc_`). Get the real v2 paths
-  from developer.unipile.com or Unipile support before changing calls; don't guess further.
-  Alternative: a v1 DSN from Unipile support makes the existing code work.
+- ✅ **Unipile API v2** (`closer/linkedin.py`), ported from the official v2 docs in `docs/unipile/`
+  (`scripts/fetch_unipile_docs.sh` refreshes them; read the `reference_*.md` OpenAPI pages before changing calls).
+  All LinkedIn routes are `/v2/{account_id}/...`; people search `/linkedin/search/people` (cursor pagination),
+  posts `/linkedin/search/posts`, comments/reactions `/posts/{id}/comments|reactions`, invites
+  `/users/me/relation-requests`, chats `/chats/send` + `/chats/{id}/messages/send`, hosted auth `POST /auth/link`
+  (redirect back to `/linkedin-connected?account_id=&state=<client.public_token>`), webhook endpoint with
+  `message.new`, `relation.new`, `account.*` events (`closer.cli unipile-webhook` registers it).
+  Not yet verified against the live account: everything except `GET /accounts`.
 - ✅ **Deployed on Railway** (app + Postgres, 1 replica, auto-deploys on push to `main`), public URL
   `https://ai-sales-agent-production-ce351caf.up.railway.app` (`/health` OK, `DRY_RUN=true`). Planned custom
   domain: `go.dclgo.com`. The owner runs `closer.cli` from their Mac against Railway's `DATABASE_PUBLIC_URL`;

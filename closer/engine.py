@@ -28,7 +28,7 @@ from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
 from .db import session_scope, utcnow
-from .linkedin import AccountDisconnected, LinkedInError, UnipileClient, social_id_from_url
+from .linkedin import AccountDisconnected, LinkedInError, UnipileClient
 from .models import (
     ACTIVE_CONVERSATION,
     CLOSED,
@@ -273,7 +273,12 @@ class Engine:
 
         # B) Specific posts the client gave us (e.g. a competitor's or influencer's popular post)
         for url in _split(client.topic_post_urls):
-            sid = social_id_from_url(url)
+            try:
+                sid = self.li.resolve_post_id(acc, url)
+            except LinkedInError as e:
+                self._note_li_error(client, e)
+                log.warning("Post %s could not be read: %s", url, e)
+                sid = None
             if sid and sid not in used_posts:
                 mine_post(sid, "engaged with a post the client picked")
         # C) Posts of creators the client's buyers follow (setup form: "creators your buyers follow")
@@ -550,6 +555,18 @@ class Engine:
                 lead = session.execute(
                     select(Lead).where(Lead.client_id == client.id, Lead.provider_id == msg.sender_provider_id)
                 ).scalar_one_or_none()
+            if lead is None and msg.from_self and msg.chat_id:
+                # Our own message in a chat we don't know yet - e.g. LinkedIn created the chat when someone
+                # accepted our invitation (the chat starts with our invitation note). Find who it's with.
+                try:
+                    partner = self.li.chat_partner(msg.account_id, msg.chat_id)
+                except LinkedInError as e:
+                    self._note_li_error(client, e)
+                    partner = ""
+                if partner:
+                    lead = session.execute(
+                        select(Lead).where(Lead.client_id == client.id, Lead.provider_id == partner)
+                    ).scalar_one_or_none()
             if lead is None:
                 # Not one of our leads (the client's normal inbox) - the AI stays out of it.
                 return None, None
@@ -561,12 +578,22 @@ class Engine:
 
             crm = self.crm_factory(client)
             if msg.from_self or (client.linkedin_provider_id and msg.sender_provider_id == client.linkedin_provider_id):
-                # Message sent from the client's account. If the AI didn't write it, the client took over.
-                recent = session.execute(
-                    select(Message).where(Message.lead_id == lead.id, Message.direction == "out",
-                                          Message.created_at >= utcnow() - timedelta(minutes=15))
+                # Message sent from the client's account.
+                if msg.chat_id and not lead.chat_id:
+                    lead.chat_id = msg.chat_id
+                if lead.status == INVITED:
+                    # LinkedIn opens the chat with our invitation note when the person accepts.
+                    lead.is_connected = True
+                    lead.connected_at = lead.connected_at or utcnow()
+                    if lead.first_contact_at is not None:
+                        self._set_status(session, lead, CONTACTED, crm)
+                    safe(crm.add_note, lead, "Accepted the LinkedIn connection request.")
+                    return None, None
+                # If the AI didn't write it (now or earlier), the client took over.
+                ours = session.execute(
+                    select(Message.text).where(Message.lead_id == lead.id, Message.direction == "out")
                 ).scalars().all()
-                if not any(m.text.strip() == msg.text.strip() for m in recent):
+                if not any((t or "").strip() == msg.text.strip() for t in ours):
                     self._record(session, lead, "out", "manual", msg.text, msg.message_id)
                     lead.paused = True
                     safe(crm.add_note, lead, "Client replied manually on LinkedIn - AI paused for this lead.")

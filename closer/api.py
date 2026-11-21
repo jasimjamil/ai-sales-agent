@@ -3,6 +3,10 @@
 Start locally:  uvicorn closer.api:app --reload
 """
 
+import hashlib
+import hmac
+import html
+import json
 import logging
 import os
 import re
@@ -91,69 +95,87 @@ def checkout_redirect(token: str):
 
 
 @app.get("/linkedin-connected", response_class=HTMLResponse)
-def linkedin_connected():
-    return "<h2>LinkedIn connected!</h2><p>You can close this page. DCL will activate your AI within 24 hours.</p>"
+def linkedin_connected(account_id: str = "", state: str = "", error_type: str = ""):
+    """Unipile sends the client here after they log in: ?account_id=acc_...&state=<their token>."""
+    if error_type:
+        return HTMLResponse(f"<h2>LinkedIn was not connected</h2><p>Reason: {html.escape(error_type)}. "
+                            "Please open your link again, or reply to our email for a new one.</p>", status_code=400)
+    if account_id and state:
+        with session_scope() as session:
+            client = session.execute(select(Client).where(Client.public_token == state)).scalar_one_or_none()
+            if client:
+                client.unipile_account_id = account_id
+                get_engine().set_linkedin_status(client, "ok")
+                log.info("Client %s connected LinkedIn account %s", client.id, account_id)
+    return "<h2>LinkedIn connected!</h2><p>You can close this page. Your AI Closer will start within 24 hours.</p>"
 
 
-# ------------------------------------------------------------------ Unipile webhooks
-def _parse_unipile_message(p: dict) -> InboundMessage:
-    sender = p.get("sender") or {}
-    text = p.get("message") or ""
-    if isinstance(text, dict):
-        text = text.get("text", "")
-    return InboundMessage(
-        account_id=p.get("account_id", ""),
-        chat_id=p.get("chat_id", ""),
-        sender_provider_id=sender.get("attendee_provider_id") or sender.get("provider_id") or "",
-        sender_name=sender.get("attendee_name") or sender.get("name") or "",
-        text=text,
-        message_id=p.get("message_id") or p.get("id") or "",
-        from_self=bool(p.get("is_sender")),
-    )
+# ------------------------------------------------------------------ Unipile webhooks (API v2 events)
+def _verify_unipile_signature(raw: bytes, header: str | None) -> bool:
+    """Optional extra check: Unipile signs each delivery (unipile-signature: t=...,v0=HMAC-SHA256)."""
+    secret = get_settings().unipile_webhook_secret
+    if not secret:
+        return True  # not configured: the ?secret= in the URL still protects the endpoint
+    try:
+        parts = dict(part.split("=", 1) for part in (header or "").split(","))
+        expected = hmac.new(secret.encode(), f"{parts['t']}.".encode() + raw, hashlib.sha256).hexdigest()
+        return hmac.compare_digest(expected, parts.get("v0", ""))
+    except (KeyError, ValueError):
+        return False
+
+
+def _event_account_id(event: dict, payload: dict) -> str:
+    account = event.get("account")
+    return (event.get("account_id") or (account.get("id") if isinstance(account, dict) else "")
+            or payload.get("account_id") or "")
+
+
+def _process_unipile_event(event: dict):
+    """Runs after the webhook has answered (Unipile only waits 5 seconds)."""
+    engine = get_engine()
+    etype = event.get("type") or event.get("event") or ""
+    payload = event.get("payload") if isinstance(event.get("payload"), dict) else {}
+    account_id = _event_account_id(event, payload)
+
+    if etype == "message.new":
+        if payload.get("is_event") or not (payload.get("text") or "").strip():
+            return
+        msg = InboundMessage(
+            account_id=account_id,
+            chat_id=payload.get("chat_id", ""),
+            sender_provider_id=payload.get("sender_id", ""),
+            text=payload.get("text", ""),
+            message_id=payload.get("id", ""),
+            from_self=bool(payload.get("is_sender")),
+        )
+        lead_id, message_id = engine.handle_inbound(msg)
+        if lead_id:
+            engine.respond_to_lead(lead_id, message_id)  # waits ~20-55 s, then answers
+    elif etype == "relation.new":
+        user = payload.get("user") if isinstance(payload.get("user"), dict) else payload
+        provider_id = user.get("id") or payload.get("user_id") or ""
+        if provider_id:
+            engine.handle_accepted(account_id, provider_id)
+    elif etype in ("account.status.running", "account.reconnect", "account.add"):
+        engine.set_linkedin_status_by_account(account_id, "ok")
+    elif etype in ("account.status.disconnected", "account.status.errored", "account.remove"):
+        reason = payload.get("reason") or etype
+        engine.set_linkedin_status_by_account(account_id, "disconnected", f"Unipile: {reason}")
 
 
 @app.post("/webhooks/unipile", dependencies=[Depends(check_webhook_secret)])
 async def unipile_webhook(request: Request, background: BackgroundTasks):
-    payload = await request.json()
-    event = payload.get("event", "")
-    engine = get_engine()
-
-    if event == "message_received" or ("message" in payload and "chat_id" in payload and not event):
-        msg = _parse_unipile_message(payload)
-        if not msg.text.strip():
-            return {"ok": True, "ignored": "empty"}
-        lead_id, message_id = engine.handle_inbound(msg)
-        if lead_id:
-            # Reply in the background (~20-55 s), so the webhook returns immediately.
-            background.add_task(engine.respond_to_lead, lead_id, message_id)
-        return {"ok": True, "lead_id": lead_id}
-
-    if event == "new_relation":
-        provider_id = payload.get("user_provider_id") or (payload.get("user") or {}).get("provider_id", "")
-        accepted = engine.handle_accepted(payload.get("account_id", ""), provider_id)
-        return {"ok": True, "matched": accepted}
-
-    # Account health (Unipile "account status" webhook): LinkedIn logged out / back OK
-    status_info = payload.get("AccountStatus") or payload.get("account_status")
-    if isinstance(status_info, dict) and status_info.get("account_id"):
-        message = str(status_info.get("message") or status_info.get("status") or "").upper()
-        if message in ("OK", "CREATION_SUCCESS", "RECONNECTED", "SYNC_SUCCESS"):
-            engine.set_linkedin_status_by_account(status_info["account_id"], "ok")
-        elif message in ("CREDENTIALS", "ERROR", "STOPPED", "DELETED", "DISCONNECTED"):
-            engine.set_linkedin_status_by_account(status_info["account_id"], "disconnected", f"Unipile: {message}")
-        return {"ok": True, "account_status": message}
-
-    # Hosted auth: a client finished connecting LinkedIn. "name" carries our client id.
-    if payload.get("status") in ("CREATION_SUCCESS", "RECONNECTED") and payload.get("account_id"):
-        with session_scope() as session:
-            client = session.get(Client, int(payload.get("name", 0) or 0))
-            if client:
-                client.unipile_account_id = payload["account_id"]
-                engine.set_linkedin_status(client, "ok")
-                log.info("Client %s connected LinkedIn account %s", client.id, payload["account_id"])
-        return {"ok": True}
-
-    return {"ok": True, "ignored": event or "unknown"}
+    raw = await request.body()
+    if not _verify_unipile_signature(raw, request.headers.get("unipile-signature")):
+        raise HTTPException(status_code=401, detail="bad signature")
+    try:
+        event = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="invalid JSON") from None
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="invalid event")
+    background.add_task(_process_unipile_event, event)
+    return {"ok": True, "received": event.get("type") or event.get("event") or "unknown"}
 
 
 # ------------------------------------------------------------------ GHL workflow webhooks
@@ -311,15 +333,12 @@ def connect_linkedin(token: str):
         client = session.execute(select(Client).where(Client.public_token == token)).scalar_one_or_none()
         if client is None:
             raise HTTPException(404, "link not found")
-        client_id = client.id
-    base = s.public_base_url.rstrip("/")
     expires = (datetime.now(timezone.utc) + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     try:
-        url = get_engine().li.hosted_auth_link(
-            name=str(client_id), notify_url=f"{base}/webhooks/unipile?secret={s.webhook_secret}",
-            success_url=f"{base}/linkedin-connected", expires_iso=expires)
+        url = get_engine().li.hosted_auth_link(state=token, redirect_uri=f"{s.public_base_url.rstrip('/')}/linkedin-connected",
+                                               expires_iso=expires)
     except LinkedInError as e:
-        log.warning("Connect link failed for client %s: %s", client_id, e)
+        log.warning("Connect link failed: %s", e)
         return HTMLResponse("<h2>Something went wrong</h2><p>Please try again in a few minutes or contact DCL.</p>",
                             status_code=503)
     return RedirectResponse(url, status_code=302)
@@ -404,17 +423,12 @@ def detect_ghl_pipeline(client_id: int, pipeline_name: str = "DCL AI Closer"):
 
 @app.post("/admin/clients/{client_id}/linkedin-link", dependencies=[Depends(check_admin)])
 def linkedin_link(client_id: int):
-    """Creates a Unipile link the client opens to connect their LinkedIn account."""
-    s = get_settings()
-    base = s.public_base_url.rstrip("/")
-    expires = (datetime.now(timezone.utc) + timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-    try:
-        url = get_engine().li.hosted_auth_link(
-            name=str(client_id), notify_url=f"{base}/webhooks/unipile?secret={s.webhook_secret}",
-            success_url=f"{base}/linkedin-connected", expires_iso=expires)
-    except LinkedInError as e:
-        raise HTTPException(400, str(e)) from e
-    return {"url": url}
+    """The client's personal Connect LinkedIn link (opens Unipile's secure login when clicked)."""
+    with session_scope() as session:
+        c = session.get(Client, client_id)
+        if not c:
+            raise HTTPException(404, "client not found")
+        return {"url": f"{get_settings().public_base_url.rstrip('/')}/connect/{c.public_token}"}
 
 
 @app.get("/admin/clients/{client_id}/stats", dependencies=[Depends(check_admin)])

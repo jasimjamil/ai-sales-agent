@@ -110,8 +110,9 @@ def test_account_status_webhook_reconnects(engine, client_id):
         s.get(Client, client_id).linkedin_status = "disconnected"
     api._engine = engine
     c = TestClient(api.app)
-    r = c.post("/webhooks/unipile?secret=test-secret", json={"AccountStatus": {"account_id": "acc-1", "message": "OK"}})
-    assert r.json()["account_status"] == "OK"
+    r = c.post("/webhooks/unipile?secret=test-secret",
+               json={"type": "account.status.running", "account_id": "acc-1", "payload": {}})
+    assert r.json()["received"] == "account.status.running"
     with session_scope() as s:
         cl = s.get(Client, client_id)
         assert cl.linkedin_status == "ok" and cl.linkedin_connected_at is not None
