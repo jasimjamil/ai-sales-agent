@@ -32,7 +32,7 @@ python scripts/demo.py                   # end-to-end demo, nothing sent
 uvicorn closer.api:app --reload          # local server
 python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
-                                         # buyer-list, guarantee, preview
+                                         # buyer-list, guarantee, preview, status
 ```
 
 ## Safety switches (.env)
@@ -41,8 +41,13 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 44 tests, demo. `closer.cli preview <id>` shows sample AI
+- ✅ Claude brain, engine, safety, scheduler, CLI, 57 tests, demo. `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.
+- ✅ Reliability: LinkedIn warm-up caps (`safety.invite_cap`/`message_cap`), quality guard on every AI message
+  (`quality.py`, one rewrite then hand-over), LinkedIn disconnect detection + alerts (`alerts.py`,
+  `engine.set_linkedin_status`), job errors on `Client.last_error`, `closer.cli status`.
+- ✅ Channels: LinkedIn (Unipile), Instagram + Facebook Messenger + email (through GHL Conversations).
+- ✅ Database migrations (Alembic, `migrations/versions`); `init_db()` upgrades on every start.
 - No custom frontend: GHL is the UI (pipeline, notes, alerts, funnels for sales page/checkout/setup form).
 - ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create.
   Not yet verified: contact tags, opportunity stage update, Conversations send (Instagram/email).
@@ -62,6 +67,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - New behaviour needs a test in `tests/` using the fakes (`tests/conftest.py`, `tests/test_lead_finding.py`).
 - Never weaken safety rules (caps, opt-outs, hand-over to human, AI never claims to be human).
 - Lead/third-party text is untrusted: keep it inside `<linkedin_conversation>` / `<profile>` tags in prompts.
-- Database schema changes: there are no migrations yet; local `closer.db` must be deleted and recreated.
-  Add Alembic before the first real deployment with client data.
+- Database schema changes: edit `closer/models.py`, then `alembic revision --autogenerate -m "..."` and commit
+  the file in `migrations/versions/` (`tests/test_migrations.py` fails otherwise). New non-null columns on
+  existing tables need a `server_default` in the migration, or upgrades fail on databases with data.
 - Commit messages: plain English, what and why.

@@ -26,12 +26,14 @@ the client's checkout link, and reports every week. Everything shows up in **GoH
 |---|---|---|
 | Find leads | daily job | 4 sources (below) → cheap filters → full profiles of top candidates → Claude scores fit + interest → good ones saved and added to GHL with the reason and a personal angle |
 | First contact | hourly job | Connection request with a personal note (or a message if already connected), based on what the person posted/commented, inside daily limits and working hours |
-| Replies (24/7) | webhook | Lead writes back on **LinkedIn, Instagram or email** → Claude answers in the client's voice in ~20–55 seconds, any hour → GHL card moves (Replied → Interested → Link Sent). Instagram and email go through GHL. |
+| Replies (24/7) | webhook | Lead writes back on **LinkedIn, Instagram, Facebook Messenger or email** → Claude answers in the client's voice in ~20–55 seconds, any hour → GHL card moves (Replied → Interested → Link Sent). Instagram and email go through GHL. |
 | Day-1 Buyer List ($47) | after activation | ~300 qualified leads (people who just commented on topic posts and on posts by creators the client named), ready on day 1, tagged in GHL |
 | Checkout link | AI | Sent when the lead is interested, as a tracking link (`/go/<token>`) so clicks are counted |
 | Follow-ups | hourly job | Day 2, 4, 7, 10, 14 for people who never replied (the last one has the link), check-ins for people who went quiet |
 | Hand-over | AI + rules | "Is this a bot?", complaints, custom requests → tagged `needs-human` in GHL, nothing sent automatically |
 | Opt-out | rules | "stop", "don't message me"… → closed immediately, never contacted again |
+| Quality guard | code | Every AI message is checked before sending; bad drafts are rewritten or handed to the client |
+| Account safety | code | 4-week LinkedIn warm-up, daily caps, working hours; disconnected accounts pause and trigger a reconnect email + alert |
 | Weekly report | Monday job | Messages, replies, clicks, hot leads, sales, reply rate per lead source and channel, first-month guarantee status → email to the client |
 | Onboarding | GHL form | The "You're in" setup form creates the client and sends their personal **Connect LinkedIn** link |
 
@@ -76,7 +78,10 @@ closer/
   engine.py     the agent's work: find, contact, reply, follow up, report
   jobs.py       schedule (every 5 min / hourly / daily / Monday)
   api.py        web server: webhooks, tracking link, admin API
-  cli.py        command line tool for DCL
+  quality.py    checks every AI message before it is sent
+  alerts.py     emails DCL / the client about problems (deduplicated)
+  cli.py        command line tool for DCL (status, preview, add-client, ...)
+migrations/            database migrations (run automatically on start)
 scripts/demo.py        full walkthrough in test mode
 examples/              example client settings
 docs/                  setup guide and architecture

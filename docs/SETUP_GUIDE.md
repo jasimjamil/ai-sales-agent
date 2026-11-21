@@ -140,9 +140,12 @@ still recommended, so AI leads don't mix with the client's own deals and automat
 1. Sign up at unipile.com (paid; priced per connected account).
 2. In the dashboard copy your **DSN** (like `api8.unipile.com:13851`) and create an **API key**.
    Put both in `.env` (`UNIPILE_DSN`, `UNIPILE_API_KEY`).
-3. Webhooks (after deploy, step 7) — create two webhooks in the Unipile dashboard (or via API):
-   - Source **messaging** (new messages) → `YOUR_URL/webhooks/unipile?secret=YOUR_WEBHOOK_SECRET`
-   - Source **users** (new relations / accepted invites) → same URL
+3. Webhooks (after deploy, step 7) — create three webhooks in the Unipile dashboard (or via API), all to
+   `YOUR_URL/webhooks/unipile?secret=YOUR_WEBHOOK_SECRET`:
+   - Source **messaging** (new messages) → the AI replies within a minute
+   - Source **users** (new relations / accepted invites)
+   - Source **account status** → if LinkedIn logs the client out, the AI pauses on LinkedIn, the client gets
+     their reconnect link by email and you get an alert (`ALERT_EMAIL`)
 4. Each client's LinkedIn must be connected to Unipile. Two ways:
    - **Quick (for you / first clients):** in the Unipile dashboard click **Connect account → LinkedIn**,
      log in, then copy the new account's **ID** and save it:
@@ -255,11 +258,21 @@ effort into the sources that reply most.
 LinkedIn limits searches too (free accounts hit a monthly "commercial use" limit). For serious volume
 the client should use **Sales Navigator** (`linkedin_search_api: sales_navigator`).
 
+## Built-in protection (nothing to set up)
+- **Warm-up:** a newly connected LinkedIn account starts at 5 invites and 10 messages a day and rises evenly to
+  the full limits over 4 weeks (`WARMUP_DAYS`).
+- **Quality guard:** every AI message is checked before sending (no `[Name]` placeholders, wrong names, stray
+  links, robotic phrases, too long, repeats). A bad draft is rewritten once; if it's still bad it is not sent
+  and the lead gets the `needs-human` tag with the draft as a suggestion.
+- **Alerts:** set `ALERT_EMAIL` (and `RESEND_API_KEY`) to get an email when LinkedIn disconnects or a job fails.
+- **Daily check:** `python -m closer.cli status` shows every client's LinkedIn, GHL, today's numbers and errors.
+
 ## Everyday operations
 
 | Task | How |
 |---|---|
-| See what's happening | GHL pipeline per client, `python -m closer.cli stats <id>`, or `GET /admin/clients/<id>/stats` |
+| See what's happening | `python -m closer.cli status` (all clients), GHL pipeline per client, or `stats <id>` |
+| LinkedIn disconnected | The client already got the reconnect link by email; resend it with `linkedin-link <id>` |
 | A lead needs a human | Client replies on LinkedIn themselves (AI pauses automatically), then removes the `needs-human` tag to let the AI continue |
 | Stop the AI for one lead | Add tag `pause-ai` in GHL |
 | Record a sale | Move the GHL card to **Won** |

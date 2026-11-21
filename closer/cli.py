@@ -32,7 +32,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .crm import CRMError, GHLClient
 from .linkedin import LinkedInError
-from .db import init_db, session_scope, utcnow
+from .db import OldDatabaseError, init_db, session_scope, utcnow
 from .engine import Engine
 from .models import Client, Lead
 
@@ -71,7 +71,11 @@ def main(argv=None):
     r.add_argument("client_id", type=int)
     args = p.parse_args(argv)
 
-    init_db()
+    try:
+        init_db()
+    except OldDatabaseError as e:
+        print(e)
+        return 1
     if getattr(args, "client_id", None) is not None:
         with session_scope() as s:
             if s.get(Client, args.client_id) is None:
