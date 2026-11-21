@@ -187,3 +187,11 @@ def test_preview_writes_samples_without_saving_anything(client_id, tmp_path, cap
     assert "Connection request note" in text and "Last follow-up" in text and "[checkout link]" in text
     with session_scope() as s:
         assert s.query(Lead).count() == 0  # nothing saved
+
+
+def test_buyer_list_detected_from_contact_tag(engine):
+    c = TestClient(api.app)
+    api._engine = engine
+    r = c.post(f"/webhooks/ghl?event=onboard&{H}", json={
+        "contact_id": "dcl-tag-1", "tags": ["customer", "buyer-list"], "customData": {"full_name": "Tag Buyer"}})
+    assert r.json()["buyer_list_ordered"] is True

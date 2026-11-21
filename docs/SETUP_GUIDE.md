@@ -78,6 +78,8 @@ In your GHL agency account, create a sub-account called "DCL Template" and set u
    is done in a few clicks.
 
 ### 3b. Checkout + setup form (in DCL's own sub-account)
+**Step-by-step build guide with a copy-paste sales page: [funnel/GHL_FUNNEL_GUIDE.md](funnel/GHL_FUNNEL_GUIDE.md).**
+
 These match the sales page: **checkout** (plans + $47 Day-1 Buyer List bump) → **"You're in" setup form**.
 
 1. **Checkout:** GHL order form / payment for $147/month (founding), $297/month, $1,497/year, with the

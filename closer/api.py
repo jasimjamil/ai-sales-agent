@@ -229,8 +229,11 @@ def _apply_setup_form(client: Client, data: dict):
     keywords = topics + ([get("search_keywords")] if get("search_keywords") else [])
     if keywords:
         client.search_keywords = ", ".join(keywords)
-    if _yes(data.get("buyer_list")) or _yes(data.get("day1_buyer_list")):
-        client.buyer_list_ordered = True
+    tags = data.get("tags") or ""
+    tags = ",".join(tags) if isinstance(tags, list) else str(tags)
+    if (_yes(data.get("buyer_list")) or _yes(data.get("day1_buyer_list"))
+            or "buyer-list" in tags.lower() or "buyer-list" in str(data.get("buyer_list", "")).lower()):
+        client.buyer_list_ordered = True  # $47 Day-1 Buyer List bought (field "yes" or contact tag "buyer-list")
 
 
 def _send_connect_link(client: Client):

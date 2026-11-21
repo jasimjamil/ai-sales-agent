@@ -1,0 +1,132 @@
+<!-- DCL AI Closer - sales page. Paste into a GHL funnel page: add a full-width section,
+     drop in a "Custom JS/HTML" element, paste everything below.
+     Buttons link to /checkout (the checkout step of the same funnel). Change /checkout if yours differs. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+.dcl{font-family:Inter,system-ui,sans-serif;color:#15171C;background:#F6F6F2;line-height:1.5}
+.dcl *{box-sizing:border-box}
+.dcl h1,.dcl h2,.dcl .brand,.dcl .num,.dcl .price{font-family:'Space Grotesk',sans-serif;letter-spacing:-0.02em}
+.dcl .wrap{max-width:1200px;margin:0 auto;padding:0 32px}
+.dcl a.btn{display:inline-flex;align-items:center;justify-content:center;min-height:56px;padding:0 28px;border-radius:12px;background:#1E3FD8;color:#fff;text-decoration:none;font-weight:600;font-size:17px}
+.dcl a.btn.dark{background:#15171C}
+.dcl a.btn.light{background:#fff;color:#15171C}
+.dcl header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;padding:24px 0}
+.dcl .brand{font-weight:700;font-size:22px}.dcl .brand span{color:#1E3FD8}
+.dcl section{padding:88px 0}
+.dcl .white{background:#fff}.dcl .black{background:#15171C;color:#fff}.dcl .blue{background:#1E3FD8;color:#fff}
+.dcl h1{margin:0;font-size:60px;line-height:1.04;font-weight:700}
+.dcl h2{margin:0;font-size:42px;line-height:1.1}
+.dcl .hero{display:grid;grid-template-columns:1.05fr 1fr;gap:56px;align-items:center}
+.dcl .g3{display:grid;grid-template-columns:repeat(3,1fr);gap:24px}
+.dcl .g2{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.dcl .card{padding:28px;border-radius:16px;background:#F6F6F2}
+.dcl .card.w{background:#fff}
+.dcl p{margin:0}.dcl .muted{color:#3A3F4B}
+.dcl .eyebrow{font-size:14px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#4A4F5C}
+.dcl .video{aspect-ratio:16/9;border-radius:18px;background:#15171C;display:flex;align-items:center;justify-content:center;color:#C9CCD4}
+.dcl .num{font-size:44px;font-weight:700;color:#1E3FD8}
+.dcl .line{font-size:18px;padding:20px 0;border-top:1px solid #3A3F4B}
+.dcl .plan{padding:36px;border-radius:20px;display:flex;flex-direction:column;gap:18px}
+.dcl .price{font-size:56px;font-weight:700}.dcl .price small{font-size:20px;font-weight:500;color:#4A4F5C}
+.dcl .faq{display:flex;flex-direction:column;gap:8px;padding-bottom:20px;border-bottom:1px solid #D9DAD3}
+.dcl .stack{display:flex;flex-direction:column;gap:24px}
+@media (max-width:860px){.dcl .hero,.dcl .g3,.dcl .g2{grid-template-columns:1fr}.dcl h1{font-size:40px}.dcl h2{font-size:32px}}
+</style>
+<div class="dcl">
+  <div class="wrap"><header>
+    <div class="brand">DCL <span>AI Closer</span></div>
+    <a class="btn dark" href="#pricing">Claim a founding spot</a>
+  </header></div>
+
+  <section style="padding-top:56px"><div class="wrap hero">
+    <div class="stack">
+      <p class="eyebrow">For creators who teach AI skills to professionals</p>
+      <h1>Your AI program fills itself. AI finds professionals who want it, talks to them and closes them.</h1>
+      <p class="muted" style="font-size:20px">The AI Closer finds managers and professionals on LinkedIn who just showed interest in AI, replies in 60 seconds, follows up for 14 days and sends them to your checkout. No calls. No VA. No ads.</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+        <a class="btn" href="/checkout">Get the AI Closer – $147/month</a>
+        <span class="muted" style="font-size:15px">10 founding spots. Price locked for life.</span>
+      </div>
+    </div>
+    <div class="stack" style="gap:12px">
+      <div class="video">Replace this box with your demo video (GHL Video element)</div>
+      <p class="muted" style="text-align:center;font-size:14px">Watch a lead come in, get a reply in seconds, and buy.</p>
+    </div>
+  </div></section>
+
+  <section class="white"><div class="wrap stack" style="gap:40px">
+    <h2 style="max-width:760px">Professionals want AI skills. They're not finding your program.</h2>
+    <div class="g3">
+      <div class="card"><h3>Leads go cold</h3><p class="muted">Someone asks about your course at 11 pm. You answer the next day. They've moved on.</p></div>
+      <div class="card"><h3>No follow-up</h3><p class="muted">Most buyers need several touches. Nobody has time to chase every "maybe".</p></div>
+      <div class="card"><h3>You're stuck in the inbox</h3><p class="muted">Hours of DMs instead of making content and courses.</p></div>
+    </div>
+  </div></section>
+
+  <section><div class="wrap stack" style="gap:40px">
+    <h2>How it works</h2>
+    <div class="g3">
+      <div class="stack" style="gap:12px"><div class="num">1</div><h3>We set it up for you</h3><p class="muted">Tell us your course, price and buyer. We connect your LinkedIn, Instagram and email. Live within 24 hours.</p></div>
+      <div class="stack" style="gap:12px"><div class="num">2</div><h3>AI finds and talks to your buyers</h3><p class="muted">It finds people who just showed interest in your topic, starts the conversation and replies in 60 seconds, in your voice. No contacts needed.</p></div>
+      <div class="stack" style="gap:12px"><div class="num">3</div><h3>You get sales and a weekly report</h3><p class="muted">Follow-ups for 14 days, then your checkout link. Every week: leads answered, sales closed.</p></div>
+    </div>
+  </div></section>
+
+  <section class="black"><div class="wrap stack" style="gap:32px">
+    <h2>What you get</h2>
+    <div class="g2">
+      <p class="line">AI Closer on LinkedIn, Instagram and email</p>
+      <p class="line">Replies to every lead in 60 seconds, 24/7</p>
+      <p class="line">14-day follow-up until they buy or say no</p>
+      <p class="line">Finds new buyers from people engaging in your topic</p>
+      <p class="line">CRM with every lead and sale in one place</p>
+      <p class="line">Weekly report: leads answered, sales closed</p>
+    </div>
+  </div></section>
+
+  <section><div class="wrap stack">
+    <h2>Built for you if</h2>
+    <div class="g3">
+      <p class="card w" style="font-size:18px">You teach AI skills to professionals, managers or teams</p>
+      <p class="card w" style="font-size:18px">Your program or cohort is $300 or more</p>
+      <p class="card w" style="font-size:18px">Starting from 0 contacts? Fine. The AI finds your buyers on LinkedIn.</p>
+    </div>
+  </div></section>
+
+  <section class="white" id="pricing"><div class="wrap stack" style="gap:40px;max-width:1000px">
+    <div class="stack" style="gap:12px"><h2>Founding price. 10 spots.</h2>
+      <p class="muted" style="font-size:18px">After the first 10 clients, the price goes to $297/month.</p></div>
+    <div class="g2">
+      <div class="plan" style="border:2px solid #1E3FD8">
+        <p style="font-weight:600;color:#1E3FD8">MONTHLY</p>
+        <p class="price">$147<small>/month</small></p>
+        <p class="muted">Locked for life. Cancel anytime. Live within 24 hours.</p>
+        <a class="btn" href="/checkout">Start monthly</a>
+      </div>
+      <div class="plan" style="background:#F6F6F2">
+        <p style="font-weight:600;color:#3A3F4B">YEARLY + DONE-FOR-YOU SETUP</p>
+        <p class="price">$1,497<small>/year</small></p>
+        <p class="muted">Save $267. We write your replies, follow-ups and offer for you.</p>
+        <a class="btn dark" href="/checkout">Start yearly</a>
+      </div>
+    </div>
+    <div class="card" style="background:#EEF1FD"><h3 style="margin:0 0 8px">The guarantee</h3>
+      <p style="font-size:17px">No sale from the AI Closer in your first month? Your next month is free.</p></div>
+  </div></section>
+
+  <section><div class="wrap stack" style="max-width:860px;gap:28px">
+    <h2>Questions</h2>
+    <div class="faq"><h3 style="margin:0">Do I need to do anything?</h3><p class="muted">Answer a short setup form. We connect everything. Then it runs on its own.</p></div>
+    <div class="faq"><h3 style="margin:0">Is it safe for my LinkedIn account?</h3><p class="muted">It starts slowly and stays inside safe daily limits for invites and messages, like a person would.</p></div>
+    <div class="faq"><h3 style="margin:0">Will it sound like a bot?</h3><p class="muted">It's trained on your course, your offer and how you write. Short, human replies. If someone asks for you personally, you get an alert.</p></div>
+    <div class="faq"><h3 style="margin:0">Can I cancel?</h3><p class="muted">Yes, anytime. Cancel and you lose your founding price.</p></div>
+  </div></section>
+
+  <section class="blue"><div class="wrap stack" style="align-items:center;text-align:center;gap:24px">
+    <h2>Get buyers talking to you from day 1.</h2>
+    <a class="btn light" href="/checkout">Claim a founding spot – $147/month</a>
+  </div></section>
+
+  <div class="wrap" style="padding:32px;text-align:center;font-size:14px;color:#4A4F5C">dclgo.com · DCL AI Closer</div>
+</div>
