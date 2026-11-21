@@ -32,7 +32,7 @@ from sqlalchemy import select
 from .config import get_settings
 from .crm import CRMError, GHLClient
 from .linkedin import LinkedInError
-from .db import OldDatabaseError, init_db, session_scope, utcnow
+from .db import OldDatabaseError, database_label, init_db, session_scope, utcnow
 from .engine import Engine
 from .models import Client, Lead
 
@@ -317,6 +317,7 @@ def _status() -> int:
         hours = (utcnow() - dt).total_seconds() / 3600
         return f"{int(hours)}h ago" if hours < 48 else f"{int(hours / 24)}d ago"
 
+    print(f"Database: {database_label()}\n")
     with session_scope() as s:
         clients = s.execute(select(Client).order_by(Client.id)).scalars().all()
         if not clients:

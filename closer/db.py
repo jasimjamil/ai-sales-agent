@@ -32,6 +32,15 @@ def database_url() -> str:
     return url
 
 
+def database_label() -> str:
+    """Where we're connected, without the password: 'LOCAL file closer.db' or 'LIVE postgres at host'."""
+    url = database_url()
+    if url.startswith("sqlite"):
+        return f"LOCAL file {url.split('///')[-1]}"
+    host = url.split("@")[-1].split("/")[0]
+    return f"LIVE postgres at {host}"
+
+
 def get_engine():
     global _engine, _SessionLocal
     if _engine is None:
@@ -60,11 +69,11 @@ def init_db():
     new tables/columns are added, existing client data is kept."""
     import logging
 
+    logging.getLogger("alembic").setLevel(logging.WARNING)  # before importing alembic (it logs on import)
+
     from alembic import command
     from alembic.config import Config
     from sqlalchemy import inspect
-
-    logging.getLogger("alembic").setLevel(logging.WARNING)
 
     from . import models  # noqa: F401  (registers tables)
 
