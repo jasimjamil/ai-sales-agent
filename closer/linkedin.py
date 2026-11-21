@@ -237,16 +237,27 @@ class UnipileClient:
     def list_accounts(self) -> list[dict]:
         """All LinkedIn accounts connected to your Unipile workspace."""
         data = self._request("GET", "/accounts")
+        if isinstance(data, list):
+            items = data
+        else:
+            items = data.get("items") or data.get("data") or data.get("accounts") or data.get("results") or []
         out = []
-        for item in data.get("items", []):
-            kind = str(item.get("type") or item.get("provider") or "").upper()
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            provider = item.get("type") or item.get("provider") or item.get("provider_type") or ""
+            kind = str(provider.get("type", provider) if isinstance(provider, dict) else provider).upper()
             if kind and "LINKEDIN" not in kind:
                 continue
             im = (item.get("connection_params") or {}).get("im") or {}
-            out.append({"id": item.get("id", ""), "name": str(item.get("name", "")),
+            out.append({"id": item.get("id") or item.get("account_id") or "", "name": str(item.get("name", "")),
                         "provider_id": im.get("id") or "", "username": im.get("username") or im.get("publicIdentifier") or "",
                         "created_at": item.get("created_at", "")})
         return out
+
+    def raw_accounts(self):
+        """Unipile's unprocessed answer for GET /accounts (to debug API versions)."""
+        return self._request("GET", "/accounts")
 
     def hosted_auth_link(self, name: str, notify_url: str, success_url: str, expires_iso: str) -> str:
         """Link a client opens to connect their LinkedIn account to Unipile.

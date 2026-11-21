@@ -50,7 +50,8 @@ def main(argv=None):
     sub.add_parser("guarantee")
     sub.add_parser("status")
     sub.add_parser("rotate-db-password")
-    sub.add_parser("linkedin-test")
+    lt = sub.add_parser("linkedin-test")
+    lt.add_argument("--raw", action="store_true", help="show Unipile's raw answer (to debug)")
     gp = sub.add_parser("ghl-pipeline")
     gp.add_argument("client_id", type=int)
     gp.add_argument("--name", help="pipeline to use (default: the saved one, or 'DCL AI Closer')")
@@ -229,6 +230,15 @@ def main(argv=None):
             print("Add UNIPILE_DSN (the API address) and UNIPILE_API_KEY to .env first.")
             return 1
         print("Unipile API address:", li.base)
+        print("API key:", f"...{li.api_key[-4:]} (last 4 characters - compare with the key in the Unipile dashboard)")
+        if args.raw:
+            try:
+                raw = li.raw_accounts()
+            except LinkedInError as e:
+                print("Unipile error:", e)
+                return 1
+            print(json.dumps(raw, indent=2)[:3000])
+            return 0
         try:
             accounts = li.list_accounts()
         except LinkedInError as e:
