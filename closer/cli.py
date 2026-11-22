@@ -20,6 +20,9 @@
     python -m closer.cli status                    # health of every client: LinkedIn, warm-up, today, errors
     python -m closer.cli rotate-db-password        # new database password (if the old one was shared)
     python -m closer.cli unipile-webhook           # register the Unipile webhook (messages, accepts, status)
+    python -m closer.cli add-test-lead 1 https://www.linkedin.com/in/a-friend   # live test with a friend
+    python -m closer.cli test-send 7               # AI messages that test lead now (real, even in DRY_RUN)
+    python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
 
@@ -52,6 +55,14 @@ def main(argv=None):
     sub.add_parser("status")
     sub.add_parser("rotate-db-password")
     sub.add_parser("unipile-webhook")
+    atl = sub.add_parser("add-test-lead")
+    atl.add_argument("client_id", type=int)
+    atl.add_argument("profile", help="LinkedIn profile URL or public name of someone you know")
+    sub.add_parser("test-send").add_argument("lead_id", type=int)
+    cr = sub.add_parser("client-report")
+    cr.add_argument("client_id", type=int)
+    cr.add_argument("--out", default="client-report.html")
+    cr.add_argument("--messages", type=int, default=3, help="how many leads get sample messages")
     lt = sub.add_parser("linkedin-test")
     lt.add_argument("--raw", action="store_true", help="show Unipile's raw answer (to debug)")
     gp = sub.add_parser("ghl-pipeline")
@@ -122,6 +133,15 @@ def main(argv=None):
                           f"{c.id})")
     elif args.cmd == "status":
         return _status()
+    elif args.cmd == "add-test-lead":
+        return _add_test_lead(args.client_id, args.profile)
+    elif args.cmd == "test-send":
+        print(Engine().contact_test_lead(args.lead_id))
+        print("\nNow ask your friend to accept/reply on LinkedIn. The AI answers within about a minute,")
+        print("and you can watch the card move in GHL (needs the Unipile webhook: python -m closer.cli unipile-webhook).")
+    elif args.cmd == "client-report":
+        from .report_html import build_client_report
+        return build_client_report(args.client_id, args.out, args.messages)
     elif args.cmd == "unipile-webhook":
         st = get_settings()
         base = st.public_base_url.rstrip("/")
@@ -364,6 +384,46 @@ def _rotate_db_password() -> int:
     print("2. Click Details: it must list only the password change(s). Then Deploy.")
     print("3. Copy the new DATABASE_PUBLIC_URL (eye icon) into your Mac's .env as DATABASE_URL.")
     print("4. Check:  python -m closer.cli status   and the /health page.")
+    return 0
+
+
+def _add_test_lead(client_id: int, profile: str) -> int:
+    """A person the owner knows, used to test the whole flow for real while everything else is in DRY_RUN."""
+    from .crm import safe
+    from .linkedin import creator_slug
+
+    engine = Engine()
+    slug = creator_slug(profile) or profile.strip()
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        account = c.unipile_account_id
+    try:
+        p = engine.li.get_profile(account, slug)
+    except LinkedInError as e:
+        print("Unipile error:", e)
+        return 1
+    if not p:
+        print("Could not read that LinkedIn profile (is Unipile configured and LinkedIn connected?)")
+        return 1
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        lead = s.execute(select(Lead).where(Lead.client_id == client_id, Lead.provider_id == p["id"])).scalar_one_or_none()
+        if lead is None:
+            lead = Lead(client_id=client_id, provider_id=p["id"])
+            s.add(lead)
+        lead.public_identifier, lead.name, lead.headline = p["public_identifier"], p["name"], p["headline"]
+        lead.profile_url, lead.location, lead.about = p["profile_url"], p["location"], p["about"]
+        lead.is_connected, lead.is_test, lead.status = p["is_connected"], True, "new"
+        lead.score, lead.score_reason = 10, "Test lead added by the owner"
+        lead.source, lead.source_type = "test lead (added by hand)", "test"
+        lead.intent_signal = lead.intent_signal or "Interested in learning how AI can help their work"
+        s.flush()
+        crm = engine.crm_factory(c)
+        safe(crm.ensure_contact, lead)
+        safe(crm.add_tags, lead, ["test-lead"])
+        print(f"Test lead #{lead.id}: {lead.name} - {lead.headline}")
+        print(f"  {'already connected (the AI will send a message)' if lead.is_connected else 'not connected (the AI will send a connection request with a note)'}")
+        print(f"\nWhen ready:  python -m closer.cli test-send {lead.id}")
     return 0
 
 

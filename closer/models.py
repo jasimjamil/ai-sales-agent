@@ -9,7 +9,7 @@ Report  = weekly report history
 import secrets
 from datetime import datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base, utcnow
@@ -146,6 +146,8 @@ class Lead(Base):
     score_reason: Mapped[str] = mapped_column(Text, default="")
     status: Mapped[str] = mapped_column(String(32), default=NEW, index=True)
     paused: Mapped[bool] = mapped_column(Boolean, default=False)         # client took over manually
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # owner's test lead:
+                                                                         # real messages even while DRY_RUN=true
     needs_reply: Mapped[bool] = mapped_column(Boolean, default=False)    # inbound message waiting for an answer
     needs_human: Mapped[bool] = mapped_column(Boolean, default=False)    # AI escalated to the client
 

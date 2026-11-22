@@ -1,0 +1,61 @@
+"""Showing the client real output: live test leads and the client report."""
+
+from closer import cli
+from closer.config import get_settings
+from closer.db import session_scope
+from closer.engine import Engine
+from closer.linkedin import UnipileClient
+from closer.models import Lead
+from tests.conftest import FakeCRM
+from tests.test_lead_finding import FakeLinkedIn
+
+
+def test_test_lead_gets_a_real_send_even_in_dry_run(client_id):
+    assert get_settings().dry_run is True
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id="ACoFriend", name="Friend Test", headline="Ops manager",
+                    status="new", is_test=True, is_connected=False, score=10)
+        s.add(lead)
+        s.flush()
+        lead_id = lead.id
+    result = engine.contact_test_lead(lead_id)
+    assert result.startswith("sent (connection request")
+    assert li.sent[-1][0] == "invite" and li.sent[-1][1] == "ACoFriend"
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).status == "invited"
+    assert engine.contact_test_lead(lead_id) == "already invited"
+
+
+def test_normal_leads_still_blocked_in_dry_run(client_id):
+    import httpx
+    calls = []
+    real = httpx.request
+    httpx.request = lambda *a, **k: calls.append(a) or real(*a, **k)
+    try:
+        UnipileClient(dsn="https://api.unipile.com/v2", api_key="k").send_invite("acc", "x", "hi")
+    finally:
+        httpx.request = real
+    assert calls == []  # DRY_RUN: nothing sent without force
+
+
+def test_add_test_lead_command(client_id, monkeypatch, capsys):
+    monkeypatch.setattr(UnipileClient, "get_profile", lambda self, acc, ident: {
+        "id": "ACoFriend2", "public_identifier": ident, "name": "Sam Friend", "headline": "Team lead",
+        "profile_url": f"https://www.linkedin.com/in/{ident}", "location": "Lahore", "about": "", "is_connected": True})
+    assert cli.main(["add-test-lead", str(client_id), "https://www.linkedin.com/in/sam-friend/"]) == 0
+    with session_scope() as s:
+        lead = s.query(Lead).filter(Lead.provider_id == "ACoFriend2").one()
+        assert lead.is_test and lead.status == "new" and lead.public_identifier == "sam-friend"
+    assert "test-send" in capsys.readouterr().out
+
+
+def test_client_report(engine, client_id, tmp_path):
+    engine.find_leads(client_id)
+    out = tmp_path / "report.html"
+    assert cli.main(["client-report", str(client_id), "--out", str(out), "--messages", "2"]) == 0
+    page = out.read_text()
+    assert "what your AI Closer is doing" in page and "Who the AI found for you" in page
+    assert "Connection request note" in page and "Test mode" in page
+    assert "<script" not in page.lower()

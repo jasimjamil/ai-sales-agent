@@ -211,9 +211,9 @@ class Engine:
                 raise SendFailed(str(e)) from e
             return
         if lead.chat_id:
-            self.li.send_message(client.unipile_account_id, lead.chat_id, text)
+            self.li.send_message(client.unipile_account_id, lead.chat_id, text, force=lead.is_test)
         else:
-            lead.chat_id = self.li.start_chat(client.unipile_account_id, lead.provider_id, text)
+            lead.chat_id = self.li.start_chat(client.unipile_account_id, lead.provider_id, text, force=lead.is_test)
 
     # --------------------------------------------------------------- 1. find leads
     def _hard_excluded(self, client: Client, p: dict) -> bool:
@@ -520,7 +520,8 @@ class Engine:
                                              lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
                                                                                 feedback=fb))
                     if needs_invite:
-                        self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300])
+                        self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300],
+                                            force=lead.is_test)
                         self._record(session, lead, "out", "invite", text[:300])
                         lead.status = INVITED
                         if with_note:
@@ -548,6 +549,42 @@ class Engine:
                     self.sleep(safety.pause_between_sends())
         log.info("send_outreach client=%s sent=%s", client_id, sent)
         return sent
+
+    def contact_test_lead(self, lead_id: int) -> str:
+        """Live test: send the first message to the owner's test lead right now (any day/hour, real send
+        even while DRY_RUN=true). Their reply is then answered like any lead's."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return "not a test lead"
+            if lead.status != NEW:
+                return f"already {lead.status}"
+            client = lead.client
+            crm = self.crm_factory(client)
+            with_note = not lead.is_connected and self.settings.invite_with_note
+            try:
+                text = self._checked(lead, "linkedin", "invite" if not lead.is_connected else "message",
+                                     lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
+                                                                        feedback=fb))
+                if lead.is_connected:
+                    self._send_chat(client, lead, text)
+                    self._record(session, lead, "out", "opener", text)
+                    lead.first_contact_at = utcnow()
+                    self._set_status(session, lead, CONTACTED, crm)
+                else:
+                    self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300], force=True)
+                    self._record(session, lead, "out", "invite", text[:300])
+                    lead.status = INVITED
+                    lead.first_contact_at = utcnow()
+                    safe(crm.move_stage, lead)
+            except QualityFailed as q:
+                return f"held by the quality check: {q}"
+            except (BrainError, LinkedInError) as e:
+                self._note_li_error(client, e)
+                return f"failed: {e}"
+            safe(crm.add_note, lead, f"TEST - AI sent first message:\n{text}")
+            kind = "message" if lead.is_connected else "connection request with note"
+            return f"sent ({kind}): {text}"
 
     # ---------------------------------------------------------------- 3. replies
     def handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:

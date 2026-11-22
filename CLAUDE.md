@@ -32,7 +32,8 @@ python scripts/demo.py                   # end-to-end demo, nothing sent
 uvicorn closer.api:app --reload          # local server
 python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
-                                         # buyer-list, guarantee, preview, status
+                                         # buyer-list, guarantee, preview, status, add-test-lead,
+                                         # test-send, client-report, unipile-webhook, rotate-db-password
 ```
 
 ## Safety switches (.env)
@@ -41,7 +42,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 71 tests, demo. `closer.cli preview <id>` shows sample AI
+- ✅ Claude brain, engine, safety, scheduler, CLI, 77 tests, demo.
+- ✅ Client-facing proof: `client-report <id>` (HTML: real leads, why, score, sample messages, conversations) and
+  live test leads (`add-test-lead`, `test-send`; `Lead.is_test` sends for real even while `DRY_RUN=true`). `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.
 - ✅ Reliability: LinkedIn warm-up caps (`safety.invite_cap`/`message_cap`), quality guard on every AI message
   (`quality.py`, one rewrite then hand-over), LinkedIn disconnect detection + alerts (`alerts.py`,

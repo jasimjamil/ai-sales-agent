@@ -247,8 +247,9 @@ class UnipileClient:
         return p
 
     # ----- sending (blocked in DRY_RUN) -----------------------------------
-    def send_invite(self, account_id: str, provider_id: str, note: str = "") -> None:
-        if self.dry_run or not self.configured:
+    def send_invite(self, account_id: str, provider_id: str, note: str = "", force: bool = False) -> None:
+        """force=True: send even in DRY_RUN (only used for the owner's own test leads)."""
+        if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] invite -> %s | note: %s", provider_id, note)
             return
         body = {"user_id": provider_id}
@@ -256,16 +257,16 @@ class UnipileClient:
             body["message"] = note[:300]
         self._request("POST", f"/{account_id}/users/me/relation-requests", json=body)
 
-    def start_chat(self, account_id: str, provider_id: str, text: str) -> str:
+    def start_chat(self, account_id: str, provider_id: str, text: str, force: bool = False) -> str:
         """Send the first chat message to a 1st-degree connection. Returns the chat id."""
-        if self.dry_run or not self.configured:
+        if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] new chat -> %s | %s", provider_id, text)
             return f"dry-chat-{uuid.uuid4().hex[:8]}"
         data = self._request("POST", f"/{account_id}/chats/send", json={"users_ids": provider_id, "text": text})
         return (data or {}).get("chat_id", "")
 
-    def send_message(self, account_id: str, chat_id: str, text: str) -> None:
-        if self.dry_run or not self.configured:
+    def send_message(self, account_id: str, chat_id: str, text: str, force: bool = False) -> None:
+        if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] message in chat %s | %s", chat_id, text)
             return
         self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json={"text": text})
