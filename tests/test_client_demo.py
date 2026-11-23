@@ -149,3 +149,44 @@ def test_check_test_replies_answers_without_webhook(client_id):
     with session_scope() as s:
         kinds = [m.kind for m in s.get(Lead, lead_id).messages]
         assert kinds.count("inbound") == 1 and kinds.count("reply") == 1
+
+
+def test_reset_test_lead_deletes_ai_messages_and_starts_again(client_id):
+    class ChatLinkedIn(FakeLinkedIn):
+        inbox, deleted = [], []
+
+        def chat_messages(self, account_id, chat_id, limit=20):
+            return list(reversed(self.inbox))
+
+        def delete_message(self, account_id, chat_id, message_id, force=False):
+            self.deleted.append(message_id)
+
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id="ACoR", name="Max Test", status="new", is_test=True,
+                    score=10, is_connected=True)
+        s.add(lead)
+        s.flush()
+        lead_id = lead.id
+    opener = engine.contact_test_lead(lead_id).split(": ", 1)[1]
+    li.inbox = [{"id": "a1", "text": opener, "sender_id": "me", "is_sender": True, "is_event": False,
+                 "timestamp": "2020-01-01T10:00:00.000Z"},
+                {"id": "m1", "text": "What does it cost?", "sender_id": "ACoR", "is_sender": False,
+                 "is_event": False, "timestamp": "2020-01-01T10:01:00.000Z"}]
+    engine.check_test_replies(lead_id)  # old timestamp but first test: since is set now -> ignored
+    lines = engine.reset_test_lead(lead_id)
+    assert li.deleted == ["a1"] and "deleted 1" in lines[0]
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        assert lead.status == "new" and not lead.messages and lead.first_contact_at is None and lead.chat_id
+    assert engine.contact_test_lead(lead_id).startswith("sent (message)")
+    assert engine.check_test_replies(lead_id) == []  # the old reply from before the reset is not answered
+
+
+def test_quality_guard_blocks_scripted_and_repeated_phrases():
+    from closer import quality
+    assert quality.check_message("Quick check so I don't waste your time: what do you sell?")
+    earlier = ["Thanks Muhammad. What are you selling at Hivenox, and who's the buyer?"]
+    assert quality.check_message("Got it. What are you selling at Hivenox, and who's the buyer?", previous=earlier)
+    assert quality.check_message("Makes sense. Who usually buys from you?", previous=earlier) == []

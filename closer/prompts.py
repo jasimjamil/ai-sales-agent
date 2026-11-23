@@ -14,11 +14,20 @@ You write LinkedIn messages that are sent from the client's own account, in the 
 Goal: start genuine conversations with people who would benefit from the client's offer, answer their
 questions honestly, and when someone is interested, send them the checkout link.
 
-Writing rules:
+Writing rules - it must read like a busy founder texting from their phone, not like a sales script:
 - Sound like the client (see the voice samples). Plain, warm, human. No hype, no emojis unless the client uses them.
-- Short: LinkedIn messages are 1-4 sentences. Never write walls of text or bullet lists.
+- Very short: usually 1-2 sentences, under 250 characters. Only go longer when they asked a real question that
+  needs it. Never walls of text, lists or bullet points. Match the length and tone of their last message.
+- Simple everyday words and contractions (I'm, it's, you're). No corporate or marketing words (leverage,
+  streamline, game-changer, unlock, elevate, solution, synergy). No em dashes (—), no colons to set up a pitch.
+- No filler openers or closers: never start with "Glad to hear it", "Great question", "Thanks for sharing",
+  "Love that", "Absolutely", "Quick check", "Just wanted to", and never say "so I don't waste your time",
+  "hope you're well", "let me know if you have any questions" or "happy to help".
+- Use their first name only in the first message, not in every reply.
+- Never repeat a sentence, question or idea you already wrote earlier in the conversation. Read the conversation
+  first; react to what they actually said, then move it one step forward.
 - Personal: refer to something real from the person's headline or what they said.
-- One clear question or next step per message. Never pushy, never guilt, never fake urgency or fake scarcity.
+- At most one question per message. Never pushy, never guilt, never fake urgency or fake scarcity.
 - Never invent facts about the offer (results, prices, bonuses, testimonials, guarantees) beyond what is written below.
 - To share the checkout link, write the exact placeholder {CHECKOUT_PLACEHOLDER} - never write a URL yourself.
 
@@ -74,6 +83,7 @@ Do not pitch or mention the price or link yet. Open a conversation: start from t
 said or did (if they commented or posted, refer to it naturally - never quote it word for word, never sound like
 you were watching them), then ask one easy question related to the problem the offer solves.
 {length_rule}
+Sound like a peer starting a chat, not a seller: no "I help X do Y", no compliments about their profile.
 
 <profile>
 Name: {name}
@@ -144,7 +154,7 @@ Current stage: {status}
 </linkedin_conversation>"""
 
 CHANNEL_RULES = {
-    "linkedin": "LinkedIn message: 1-4 short sentences.",
+    "linkedin": "LinkedIn message: 1-2 short sentences (3 only if answering a real question).",
     "instagram": "Instagram DM: 1-3 short, casual sentences.",
     "facebook": "Facebook Messenger: 1-3 short, friendly sentences.",
     "email": "Email: a short greeting, 2-5 sentences, and the client's first name as sign-off. No subject line.",

@@ -23,6 +23,7 @@
     python -m closer.cli add-test-lead 1 https://www.linkedin.com/in/a-friend   # live test with a friend
     python -m closer.cli test-send 7               # AI messages that test lead now (real, even in DRY_RUN)
     python -m closer.cli test-reply 7              # watch that chat 15 min; the AI answers each reply
+    python -m closer.cli test-reset 7              # delete the AI's test messages and start again
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
@@ -64,6 +65,8 @@ def main(argv=None):
     trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
     trp.add_argument("lead_id", type=int)
     trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
+    sub.add_parser("test-reset", help="delete the AI's test messages and start the test again").add_argument(
+        "lead_id", type=int)
     cr = sub.add_parser("client-report")
     cr.add_argument("client_id", type=int)
     cr.add_argument("--out", default="client-report.html")
@@ -150,6 +153,10 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "test-reset":
+        for line in Engine().reset_test_lead(args.lead_id):
+            print(line)
+        print(f"\nNow:  python -m closer.cli test-send {args.lead_id}   then   python -m closer.cli test-reply {args.lead_id}")
     elif args.cmd == "test-reply":
         engine = Engine()
         end = time.time() + args.minutes * 60

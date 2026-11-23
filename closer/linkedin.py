@@ -284,6 +284,13 @@ class UnipileClient:
                  "is_sender": bool(m.get("is_sender")), "is_event": bool(m.get("is_event")),
                  "timestamp": m.get("timestamp", "")} for m in _items(data)]
 
+    def delete_message(self, account_id: str, chat_id: str, message_id: str, force: bool = False) -> None:
+        """Delete one of our own messages (LinkedIn only allows this for recent messages)."""
+        if (self.dry_run and not force) or not self.configured:
+            log.info("[DRY_RUN] delete message %s in chat %s", message_id, chat_id)
+            return
+        self._request("DELETE", f"/{account_id}/chats/{chat_id}/messages/{message_id}")
+
     def chat_partner(self, account_id: str, chat_id: str) -> str:
         """The other person's user id in a 1-to-1 chat."""
         if not self.configured or not chat_id:

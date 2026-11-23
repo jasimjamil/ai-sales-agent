@@ -9,8 +9,9 @@ import re
 
 from .config import get_settings
 
-# Max characters per channel (LinkedIn invite notes are hard-limited to 300 by LinkedIn)
-LIMITS = {"invite": 300, "linkedin": 1300, "instagram": 1000, "facebook": 1500, "email": 4000}
+# Max characters per channel (invite notes: settings.invite_note_max_chars). Chat messages are kept short on
+# purpose: long messages are what make an AI sound like an AI.
+LIMITS = {"invite": 200, "linkedin": 600, "instagram": 600, "facebook": 800, "email": 4000}
 
 PLACEHOLDER_RE = re.compile(
     r"\[[^\]\n]{1,40}\]|\{[^}\n]{1,40}\}|<(?:name|first ?name|company|link|your[^>]{0,20})>|\b(?:insert|todo|lorem ipsum|xxx)\b",
@@ -22,7 +23,13 @@ BANNED = [
     "as an ai", "i am an ai", "i'm an ai", "language model", "i am a bot", "i'm a bot", "i am not a human",
     "guaranteed results", "100% guaranteed", "act now", "limited time offer", "don't miss out",
     "dear sir", "dear madam", "to whom it may concern", "i hope this message finds you well",
+    # phrases that make a message sound scripted
+    "so i don't waste your time", "don't want to waste your time", "quick check", "glad to hear it",
+    "great question", "hope you're well", "hope you are well", "hope you're doing well", "circling back",
+    "touch base", "just following up", "let me know if you have any questions", "game-changer", "game changer",
+    "—",
 ]
+SENTENCE_RE = re.compile(r"[^.!?\n]+[.!?]?")
 
 
 def check_message(text: str, *, lead_name: str = "", channel: str = "linkedin", kind: str = "message",
@@ -60,4 +67,11 @@ def check_message(text: str, *, lead_name: str = "", channel: str = "linkedin", 
         if old and old.strip().lower() == lower:
             problems.append("it repeats an earlier message word for word")
             break
+    else:
+        earlier = " ".join(old.lower() for old in previous or [] if old)
+        for sentence in SENTENCE_RE.findall(lower):
+            sentence = sentence.strip(" .!?,")
+            if len(sentence) >= 25 and sentence in earlier:
+                problems.append(f"it repeats something already said earlier ('{sentence[:60]}') - say something new")
+                break
     return problems

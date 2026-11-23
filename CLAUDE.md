@@ -42,9 +42,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 82 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 84 tests, demo.
 - ✅ Client-facing proof: `client-report <id>` (HTML: real leads, why, score, sample messages, conversations) and
-  live test leads (`add-test-lead`, `test-send`, `test-reply` (reads the chat, no webhook needed); `Lead.is_test` sends for real even while `DRY_RUN=true`). `closer.cli preview <id>` shows sample AI
+  live test leads (`add-test-lead`, `test-send`, `test-reply` (reads the chat, no webhook needed), `test-reset`; `Lead.is_test` sends for real even while `DRY_RUN=true`). `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.
 - ✅ Reliability: LinkedIn warm-up caps (`safety.invite_cap`/`message_cap`), quality guard on every AI message
   (`quality.py`, one rewrite then hand-over), LinkedIn disconnect detection + alerts (`alerts.py`,

@@ -125,7 +125,7 @@ class ClaudeBrain:
             f"This goes in a LinkedIn connection request note: MAXIMUM {get_settings().invite_note_max_chars - 10} "
             "characters including spaces (LinkedIn rejects longer notes). One or two short sentences."
             if as_invite_note
-            else "Maximum 3 short sentences."
+            else "1-2 short sentences, under 220 characters."
         )
         task = prompts.OPENER_TASK.format(
             length_rule=length_rule, name=lead.name, headline=lead.headline, location=lead.location,
@@ -206,7 +206,7 @@ class FakeBrain:
             return ReplyDecision(intent="opt_out", reply="Understood, I won't message again. All the best!",
                                  include_checkout_link=False, needs_human=False, human_reason="")
         if any(w in last_in for w in ("price", "cost", "how much", "join", "sign up", "buy")):
-            return ReplyDecision(intent="interested", reply=f"Great question! All details and the price are here: {prompts.CHECKOUT_PLACEHOLDER}",
+            return ReplyDecision(intent="interested", reply=f"Sure, all details and the price are here: {prompts.CHECKOUT_PLACEHOLDER}",
                                  include_checkout_link=True, needs_human=False, human_reason="")
         if "bought" in last_in or "purchased" in last_in:
             return ReplyDecision(intent="bought", reply="Amazing, welcome aboard!", include_checkout_link=False,

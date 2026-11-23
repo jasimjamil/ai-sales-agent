@@ -18,7 +18,7 @@ import random
 import re
 import time
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from sqlalchemy import func, select
@@ -85,6 +85,15 @@ class InboundMessage:
     message_id: str = ""
     sender_name: str = ""
     from_self: bool = False
+
+
+def _parse_time(value) -> datetime | None:
+    """Unipile ISO timestamp -> naive UTC datetime (like utcnow()); None if missing/unreadable."""
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return dt.astimezone(timezone.utc).replace(tzinfo=None) if dt.tzinfo else dt
 
 
 class Engine:
@@ -634,9 +643,14 @@ class Engine:
             messages = self.li.chat_messages(account_id, chat_id)
         except LinkedInError as e:
             return [f"could not read the chat: {e}"]
+        with session_scope() as session:
+            since = session.get(Lead, lead_id).first_contact_at  # ignore replies from before a test-reset
         out, last = [], None
         for m in reversed(messages):  # oldest first
             if m["is_sender"] or m["is_event"] or not m["text"].strip():
+                continue
+            sent_at = _parse_time(m.get("timestamp"))
+            if since and sent_at and sent_at < since:
                 continue
             got_id, saved_id = self.handle_inbound(InboundMessage(
                 account_id=account_id, chat_id=chat_id, sender_provider_id=m["sender_id"], text=m["text"],
@@ -655,6 +669,46 @@ class Engine:
             else:
                 out.append(f"AI did not send an answer: {result} (see the notes on the contact in GHL)")
         return out
+
+    def reset_test_lead(self, lead_id: int) -> list[str]:
+        """Start a live test again: delete the AI's messages from the LinkedIn chat (where LinkedIn still allows
+        it), forget the conversation and put the test lead back to 'new'. The next test-send writes a fresh opener."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return ["not a test lead"]
+            client = lead.client
+            ours = {(m.text or "").strip() for m in lead.messages if m.direction == "out" and m.text}
+            out = []
+            if lead.chat_id and ours:
+                try:
+                    chat = self.li.chat_messages(client.unipile_account_id, lead.chat_id, limit=50)
+                except LinkedInError as e:
+                    chat = []
+                    out.append(f"could not read the chat: {e}")
+                deleted = failed = 0
+                for m in chat:
+                    if m["is_sender"] and m["text"].strip() in ours:
+                        try:
+                            self.li.delete_message(client.unipile_account_id, lead.chat_id, m["id"], force=True)
+                            deleted += 1
+                        except LinkedInError as e:
+                            failed += 1
+                            log.info("Could not delete message %s: %s", m["id"], e)
+                out.append(f"deleted {deleted} AI message(s) on LinkedIn"
+                           + (f"; {failed} could not be deleted (LinkedIn only allows it for recent messages)"
+                              if failed else ""))
+            for m in list(lead.messages):
+                session.delete(m)
+            lead.status = NEW
+            lead.first_contact_at = lead.last_outbound_at = lead.last_inbound_at = None
+            lead.needs_reply = lead.needs_human = lead.paused = False
+            lead.followup_step = lead.warm_nudges = 0
+            crm = self.crm_factory(client)
+            safe(crm.move_stage, lead)
+            safe(crm.add_note, lead, "TEST reset - the conversation starts again.")
+            out.append(f"test lead {lead.id} is back to 'new' (your own replies stay in the chat but are ignored)")
+            return out
 
     # ---------------------------------------------------------------- 3. replies
     def handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:
