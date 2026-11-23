@@ -6,6 +6,7 @@
     every hour    build any Day-1 Buyer List that was ordered ($47 add-on)
     every day     find + score new leads
     every Monday  weekly report email
+    every hour    daily report for script-flow clients at 20:00 their time
 
 Run ONE copy of the server (one worker), otherwise jobs run twice.
 """
@@ -81,4 +82,6 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     sched.add_job(pending_buyer_lists, "cron", minute=23, args=[engine], id="buyer_lists")
     sched.add_job(_for_each_client, "cron", day_of_week="mon", hour=7, minute=3, args=[engine, "weekly_report"],
                   id="weekly_report")
+    # Script-flow clients: daily numbers at 20:00 their time (checked every hour)
+    sched.add_job(engine.daily_reports_due, "cron", minute=2, id="daily_reports")
     return sched

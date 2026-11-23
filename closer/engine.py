@@ -13,6 +13,7 @@ The engine never decides safety rules itself - those live in safety.py.
 """
 
 import copy
+import mimetypes
 import logging
 import random
 import re
@@ -24,7 +25,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import alerts, quality, safety
+from . import alerts, quality, safety, script
 from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
@@ -226,7 +227,7 @@ class Engine:
         safe(crm.add_note, lead, f"The AI held back a {what} ({reason}). Please reply personally."
                                  + (f"\n\nSuggested text you can edit:\n{text}" if text else ""))
 
-    def _send_chat(self, client: Client, lead: Lead, text: str):
+    def _send_chat(self, client: Client, lead: Lead, text: str, files=None):
         """Send a message on the lead's channel. LinkedIn: existing chat or a new chat with a
         1st-degree connection. Instagram/email: through GHL Conversations."""
         if lead.channel in ("instagram", "facebook", "email"):
@@ -236,10 +237,12 @@ class Engine:
             except CRMError as e:
                 raise SendFailed(str(e)) from e
             return
+        extra = {"files": files} if files else {}
         if lead.chat_id:
-            self.li.send_message(client.unipile_account_id, lead.chat_id, text, force=lead.is_test)
+            self.li.send_message(client.unipile_account_id, lead.chat_id, text, force=lead.is_test, **extra)
         else:
-            lead.chat_id = self.li.start_chat(client.unipile_account_id, lead.provider_id, text, force=lead.is_test)
+            lead.chat_id = self.li.start_chat(client.unipile_account_id, lead.provider_id, text, force=lead.is_test,
+                                              **extra)
 
     # --------------------------------------------------------------- 1. find leads
     def _hard_excluded(self, client: Client, p: dict) -> bool:
@@ -541,7 +544,12 @@ class Engine:
                 with_note = needs_invite and self.settings.invite_with_note
                 try:
                     text = ""
-                    if with_note or not needs_invite:
+                    if script.is_script(client):
+                        if with_note:
+                            text = self._script_note(client, lead)
+                        elif not needs_invite:  # accepted a request that had no note -> step A right away
+                            text = script.fill_name(script.templates(client)["A"], lead)
+                    elif with_note or not needs_invite:
                         text = self._checked(lead, "linkedin", "invite" if needs_invite else "message",
                                              lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
                                                                                 feedback=fb))
@@ -551,11 +559,13 @@ class Engine:
                         lead.status = INVITED
                         if sent_note:
                             lead.first_contact_at = utcnow()
+                        self._script_mark(client, lead, "note" if sent_note else "")
                     else:
                         self._send_chat(client, lead, text)
                         self._record(session, lead, "out", "opener", text)
                         lead.first_contact_at = utcnow()
                         self._set_status(session, lead, CONTACTED, crm)
+                        self._script_mark(client, lead, "A")
                 except QualityFailed as q:
                     safe(crm.ensure_contact, lead)
                     self._hold_for_human(lead, crm, q.text, f"quality check: {q}", "first message")
@@ -566,6 +576,8 @@ class Engine:
                     continue
                 safe(crm.ensure_contact, lead)
                 safe(crm.move_stage, lead)
+                if needs_invite and script.is_script(client):
+                    safe(crm.add_tags, lead, [script.TAGS["invited"]])
                 if text:
                     safe(crm.add_note, lead, f"AI sent first message:\n{text}")
                 sent += 1
@@ -591,10 +603,18 @@ class Engine:
             crm = self.crm_factory(client)
             as_message = lead.is_connected or accepted_check
             with_note = not as_message and self.settings.invite_with_note
+            scripted = script.is_script(client)
             try:
-                text = self._checked(lead, "linkedin", "message" if as_message else "invite",
-                                     lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
-                                                                        feedback=fb))
+                if scripted and accepted_check:
+                    text, step = script.fill_name(script.templates(client)["A"], lead), "A"
+                elif scripted:
+                    # Already connected (e.g. your own test profile): the note is sent as a chat message, so the
+                    # whole script can be tested; test-next then plays step A.
+                    text, step = self._script_note(client, lead), "note"
+                else:
+                    text, step = self._checked(lead, "linkedin", "message" if as_message else "invite",
+                                               lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
+                                                                                  feedback=fb)), ""
                 if as_message:
                     try:
                         self._send_chat(client, lead, text)
@@ -605,15 +625,20 @@ class Engine:
                             return ("not sent - if the connection request isn't accepted yet, accept it on "
                                     f"LinkedIn and run test-send again. LinkedIn/Unipile said: {e}")
                         raise
-                    if not lead.is_connected:
+                    if not lead.is_connected or scripted:
                         lead.is_connected, lead.connected_at = True, utcnow()
                     self._record(session, lead, "out", "opener", text)
                     lead.first_contact_at = utcnow()
                     self._set_status(session, lead, CONTACTED, crm)
+                    self._script_mark(client, lead, step)
                 else:
                     sent_note = self._invite(client, lead, text, force=True)
                     self._record(session, lead, "out", "invite", sent_note)
                     lead.status = INVITED
+                    self._script_mark(client, lead, "note" if sent_note else "")
+                    if scripted:
+                        safe(crm.ensure_contact, lead)
+                        safe(crm.add_tags, lead, [script.TAGS["invited"]])
                     if sent_note:
                         lead.first_contact_at = utcnow()
                     else:
@@ -662,7 +687,7 @@ class Engine:
             result = self.respond_to_lead(last[0], last[1], delay=delay)
             with session_scope() as session:
                 reply = session.execute(select(Message.text).where(
-                    Message.lead_id == lead_id, Message.direction == "out", Message.kind == "reply")
+                    Message.lead_id == lead_id, Message.direction == "out", Message.kind.in_(("reply", "video")))
                     .order_by(Message.id.desc())).scalars().first()
             if result.startswith("replied") and reply:
                 out.append(f"AI answered ({result.split(':', 1)[-1]}): {reply}")
@@ -709,6 +734,219 @@ class Engine:
             safe(crm.add_note, lead, "TEST reset - the conversation starts again.")
             out.append(f"test lead {lead.id} is back to 'new' (your own replies stay in the chat but are ignored)")
             return out
+
+    # ------------------------------------------------- script flow (closer/script.py)
+    def _script_mark(self, client: Client, lead: Lead, step: str):
+        if script.is_script(client):
+            lead.script_step, lead.script_step_at = step, utcnow()
+
+    def _script_checked(self, lead: Lead, kind: str, write) -> str:
+        """Like _checked, without the 'repeats an earlier message' rule (the script repeats its question on
+        purpose) and with no links at all."""
+        feedback, text, problems = "", "", []
+        for _ in range(2):
+            text = (write(feedback) or "").strip()
+            problems = quality.check_message(text, lead_name=lead.name, channel=lead.channel or "linkedin", kind=kind)
+            if quality.URL_RE.search(text):
+                problems.append("it contains a link - the script never sends links")
+            if not problems:
+                return text
+            feedback = "; ".join(problems)
+            log.info("Quality check failed for lead %s (%s): %s", lead.id, kind, feedback)
+        raise QualityFailed(text, problems)
+
+    def _script_note(self, client: Client, lead: Lead) -> str:
+        template = script.templates(client)["note"]
+        return self._script_checked(lead, "invite",
+                                    lambda fb: self.brain.write_script_note(client, lead, template, feedback=fb))
+
+    def _script_accepted(self, session, client: Client, lead: Lead, crm):
+        if script.is_script(client):
+            safe(crm.add_tags, lead, [script.TAGS["accepted"]])
+            self._record(session, lead, "event", "accepted", "")
+
+    def _demo_video(self, client: Client) -> list:
+        """The client's demo video as [(filename, bytes, mimetype)] (a URL or a file path; LinkedIn max 20 MB)."""
+        src = (client.demo_video_url or "").strip()
+        if not src:
+            raise SendFailed("no demo video set (python -m closer.cli set <id> demo_video_url=...)")
+        cache = self.__dict__.setdefault("_video_cache", {})
+        if src not in cache:
+            name = src.split("?")[0].rstrip("/").rsplit("/", 1)[-1] or "demo.mp4"
+            mime = mimetypes.guess_type(name)[0] or ""
+            if src.startswith(("http://", "https://")):
+                try:
+                    r = httpx.get(src, timeout=120, follow_redirects=True)
+                    r.raise_for_status()
+                except httpx.HTTPError as e:
+                    raise SendFailed(f"could not download the demo video: {e}") from e
+                data, mime = r.content, mime or r.headers.get("content-type", "").split(";")[0]
+            else:
+                try:
+                    with open(src, "rb") as f:
+                        data = f.read()
+                except OSError as e:
+                    raise SendFailed(f"could not read the demo video: {e}") from e
+            if not mime.startswith("video/"):
+                raise SendFailed(f"the demo video link does not give a video file ({mime or 'unknown type'}) - "
+                                 "use a direct download link to the .mp4")
+            if len(data) > 20 * 1024 * 1024:
+                raise SendFailed("the demo video is larger than 20 MB (LinkedIn's limit)")
+            if "." not in name:
+                name += mimetypes.guess_extension(mime) or ".mp4"
+            cache[src] = [(name, data, mime)]
+        return cache[src]
+
+    def _script_respond(self, session, client: Client, lead: Lead, crm) -> str:
+        tpl = script.templates(client)
+        step = lead.script_step or ""
+        context, question = script.STEP_CONTEXT.get(step, script.STEP_CONTEXT[""])
+        not_now = {"B": {"answered"}, "C": {"answered", "wants_video"}, "D": {"answered", "wants_video"}}.get(step, set())
+        feedback, decision, text, problems = "", None, "", []
+        try:
+            for _ in range(2):
+                decision = self.brain.decide_script(client, lead, context, question, tpl, feedback=feedback)
+                if decision.intent in not_now:
+                    feedback = (f"'{decision.intent}' is not possible at this point ({context}) - classify the "
+                                f"message again; if it is not yes/no, answer briefly and ask: {question}")
+                    problems = [feedback]
+                    continue
+                if decision.needs_human or decision.intent in ("yes", "no", "asked_if_ai"):
+                    problems = []
+                    break
+                text = decision.reply.strip()
+                problems = quality.check_message(text, lead_name=lead.name, channel="linkedin")
+                if quality.URL_RE.search(text):
+                    problems.append("it contains a link - the script never sends links")
+                if not problems:
+                    break
+                feedback = "; ".join(problems)
+                log.info("Quality check failed for script reply to lead %s: %s", lead.id, feedback)
+        except BrainError as e:
+            lead.needs_human, lead.needs_reply = True, False
+            safe(crm.add_tags, lead, ["needs-human"])
+            safe(crm.add_note, lead, f"AI could not answer ({e}). Please reply personally.")
+            return "escalated_error"
+
+        intent = decision.intent
+        if intent == "yes":
+            return self._script_yes(session, client, lead, crm)
+        if intent == "no":
+            lead.needs_reply = False
+            self._set_status(session, lead, LOST, crm, force=True)
+            safe(crm.add_tags, lead, [script.TAGS["no"]])
+            self._record(session, lead, "event", "no", "")
+            safe(crm.add_note, lead, "Said no - the AI stopped and will never message them again.")
+            return "no"
+        if decision.needs_human or intent == "asked_if_ai":
+            lead.needs_human, lead.needs_reply = True, False
+            safe(crm.add_tags, lead, ["needs-human"])
+            safe(crm.add_note, lead, f"AI handed this conversation to you: {decision.human_reason or intent}")
+            return "escalated"
+        if problems:
+            self._hold_for_human(lead, crm, text, f"quality check: {'; '.join(problems)}", "reply")
+            return "held_quality"
+
+        files, kind, new_step = None, "reply", None
+        if intent == "answered":
+            new_step = "B"
+        elif intent == "wants_video":
+            try:
+                files = self._demo_video(client)
+            except SendFailed as e:
+                self._hold_for_human(lead, crm, text, f"video not sent: {e}", "video")
+                return "held_video"
+            kind, new_step = "video", "C"
+        try:
+            self._send_chat(client, lead, text, files=files)
+        except LinkedInError as e:
+            self._note_li_error(client, e)
+            log.warning("Script reply to lead %s failed: %s", lead.id, e)
+            return "send_failed"
+        self._record(session, lead, "out", kind, text)
+        lead.needs_reply = False
+        if new_step:
+            self._script_mark(client, lead, new_step)
+        if kind == "video":
+            safe(crm.add_tags, lead, [script.TAGS["video"]])
+        safe(crm.add_note, lead, f"AI replied ({intent}{', video attached' if files else ''}):\n{text}")
+        return f"replied:{intent}"
+
+    def _script_yes(self, session, client: Client, lead: Lead, crm) -> str:
+        """YES: the bot stops for this person and the client is told right away - they close it themselves."""
+        lead.needs_human, lead.needs_reply = True, False
+        self._set_status(session, lead, INTERESTED, crm)
+        safe(crm.add_tags, lead, [script.TAGS["yes"], "hot-lead"])
+        last = next((m.text for m in reversed(lead.messages) if m.direction == "in"), "")
+        self._record(session, lead, "event", "yes", last)
+        safe(crm.add_note, lead, f"YES - {lead.name} wants it. The AI stopped; close them personally.\n"
+                                 f"Their message: {last}")
+        body = (f"{lead.name} said YES on LinkedIn - the AI stopped, please close them yourself now.\n\n"
+                f"Their message: {last}\nProfile: {lead.profile_url}\nHeadline: {lead.headline}\n\n"
+                f"Conversation:\n" + "\n".join(f"{'Them' if m.direction == 'in' else 'You'}: {m.text}"
+                                               for m in lead.messages if m.direction in ("in", "out") and m.text))
+        alerts.notify(f"yes-{lead.id}-{lead.last_inbound_at}", f"YES from {lead.name} - close now", body,
+                      client_email=client.email, every_hours=0)
+        return "yes"
+
+    def _script_followups(self, session, client: Client, crm, stats: dict, only_lead_id: int | None = None,
+                          ignore_wait: bool = False):
+        """A: accepted the note, no answer after 2 days.  D: no answer 3 days after the video (once)."""
+        tpl = script.templates(client)
+        q = select(Lead).where(Lead.client_id == client.id, Lead.script_step.in_(("note", "C")),
+                               Lead.paused.is_(False), Lead.needs_human.is_(False), Lead.needs_reply.is_(False),
+                               Lead.status.not_in(CLOSED), Lead.channel == "linkedin")
+        if only_lead_id is not None:
+            q = q.where(Lead.id == only_lead_id)
+        for lead in session.execute(q.order_by(Lead.script_step_at)).scalars().all():
+            if lead.script_step == "note":
+                if not lead.is_connected or lead.last_inbound_at is not None:
+                    continue
+                wait, step = script.A_AFTER_DAYS, "A"
+                since = lead.connected_at or lead.script_step_at
+            else:
+                if lead.last_inbound_at and lead.script_step_at and lead.last_inbound_at > lead.script_step_at:
+                    continue  # they answered after the video; the conversation goes on from there
+                wait, step, since = script.D_AFTER_DAYS, "D", lead.script_step_at
+            if not ignore_wait and safety.days_since(since) < wait:
+                continue
+            if not self.linkedin_ready(client) or safety.remaining_cold_messages(session, client) <= 0:
+                break
+            text = script.fill_name(tpl[step], lead)
+            try:
+                self._send_chat(client, lead, text)
+            except LinkedInError as e:
+                self._note_li_error(client, e)
+                log.warning("Script step %s for lead %s failed: %s", step, lead.id, e)
+                continue
+            self._record(session, lead, "out", "followup", text)
+            self._script_mark(client, lead, step)
+            self._set_status(session, lead, CONTACTED, crm)
+            safe(crm.add_note, lead, f"AI script step {step}:\n{text}")
+            stats["followups"] += 1
+            session.commit()
+
+    def script_next_now(self, lead_id: int) -> str:
+        """Test helper: play the next timed step (A or D) for a test lead now, without waiting 2-3 days."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return "not a test lead"
+            client = lead.client
+            if not script.is_script(client):
+                return "this client does not use the script flow (set <id> flow=script)"
+            before = lead.script_step
+            if before not in ("note", "C"):
+                return (f"nothing timed to send now (current step: {before or 'none'}). A follows the note, "
+                        "D follows the video.")
+            stats = {"followups": 0}
+            self._script_followups(session, client, self.crm_factory(client), stats, only_lead_id=lead_id,
+                                   ignore_wait=True)
+            if not stats["followups"]:
+                return "not sent (they already answered, or LinkedIn refused - see the log above)"
+            text = session.execute(select(Message.text).where(Message.lead_id == lead_id, Message.direction == "out")
+                                   .order_by(Message.id.desc())).scalars().first()
+            return f"sent step {lead.script_step}: {text}"
 
     # ---------------------------------------------------------------- 3. replies
     def handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:
@@ -764,6 +1002,7 @@ class Engine:
                     if lead.first_contact_at is not None:
                         self._set_status(session, lead, CONTACTED, crm)
                     safe(crm.add_note, lead, "Accepted the LinkedIn connection request.")
+                    self._script_accepted(session, client, lead, crm)
                     return None, None
                 # If the AI didn't write it (now or earlier), the client took over.
                 ours = session.execute(
@@ -778,14 +1017,19 @@ class Engine:
             if msg.chat_id and not lead.chat_id:
                 lead.chat_id = msg.chat_id
             lead.is_connected = True
+            first_reply = lead.last_inbound_at is None
             saved = self._record(session, lead, "in", "inbound", msg.text, msg.message_id)
             lead.warm_nudges = 0
             self._set_status(session, lead, REPLIED, crm)
             safe(crm.add_note, lead, f"{lead.name} replied:\n{msg.text}")
+            if first_reply and script.is_script(client):
+                safe(crm.add_tags, lead, [script.TAGS["answered"]])
 
             if safety.looks_like_opt_out(msg.text):
                 self._set_status(session, lead, OPTED_OUT, crm, force=True)
-                safe(crm.add_tags, lead, ["opted-out"])
+                safe(crm.add_tags, lead, ["opted-out"] + ([script.TAGS["no"]] if script.is_script(client) else []))
+                if script.is_script(client):
+                    self._record(session, lead, "event", "no", msg.text)
                 return None, None
             if lead.paused or lead.needs_human:
                 return None, None
@@ -819,6 +1063,8 @@ class Engine:
                 # Meta only allows business replies within 24 hours of the person's last message
                 self._hold_for_human(lead, crm, "", "outside the 24-hour messaging window", "reply")
                 return "escalated_window"
+            if script.is_script(client):
+                return self._script_respond(session, client, lead, crm)
             try:
                 decision, text, problems = self._decide_checked(client, lead)
             except BrainError as e:
@@ -914,6 +1160,7 @@ class Engine:
                 self._set_status(session, lead, CONTACTED, crm)
             # Otherwise send_outreach() sends the opener during working hours.
             safe(crm.add_note, lead, "Accepted the LinkedIn connection request.")
+            self._script_accepted(session, client, lead, crm)
             return True
 
     # ----------------------------------------------------------- 5. follow-ups
@@ -939,6 +1186,10 @@ class Engine:
                     stats["closed"] += 1
 
             if not working:
+                return stats
+            if script.is_script(client):
+                self._script_followups(session, client, crm, stats)
+                log.info("run_followups client=%s %s", client_id, stats)
                 return stats
 
             # Cold follow-ups: contacted, never replied
@@ -1106,6 +1357,55 @@ class Engine:
                                stats=stats, summary=summary))
             self._email_report(client, stats, summary)
             return stats
+
+    def daily_numbers(self, session, client: Client) -> dict:
+        """Today's numbers (client's local day) for the script flow's daily report."""
+        since = safety.start_of_local_day_utc(client)
+
+        def msgs(direction, kind):
+            return session.execute(select(func.count(Message.id)).where(
+                Message.client_id == client.id, Message.direction == direction, Message.kind == kind,
+                Message.created_at >= since)).scalar_one()
+        answered = session.execute(select(func.count(func.distinct(Message.lead_id))).where(
+            Message.client_id == client.id, Message.direction == "in", Message.created_at >= since)).scalar_one()
+        return {"invites_sent": msgs("out", "invite"), "accepted": msgs("event", "accepted"),
+                "answered": answered, "videos_sent": msgs("out", "video"),
+                "yes": msgs("event", "yes"), "no": msgs("event", "no")}
+
+    def daily_report(self, client_id: int, send: bool = True) -> str:
+        """Every day at DAILY_REPORT_HOUR (client's time): invites, accepted, answered, videos, YES, NO."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client:
+                return "client not found"
+            n = self.daily_numbers(session, client)
+            day = safety.local_now(client).strftime("%a %d %b")
+            yes_leads = session.execute(select(Lead.name).join(Message, Message.lead_id == Lead.id).where(
+                Message.client_id == client.id, Message.direction == "event", Message.kind == "yes",
+                Message.created_at >= safety.start_of_local_day_utc(client))).scalars().all()
+            text = (f"AI Closer - {client.name} - {day}\n\n"
+                    f"Invites sent: {n['invites_sent']}\nAccepted: {n['accepted']}\nAnswered: {n['answered']}\n"
+                    f"Videos sent: {n['videos_sent']}\nYES: {n['yes']}\nNO: {n['no']}\n"
+                    + (f"\nSaid YES today (close them!): {', '.join(yes_leads)}\n" if yes_leads else "")
+                    + ("\n(Test mode - DRY_RUN is on, only test leads get real messages.)" if self.settings.dry_run
+                       else ""))
+            if send:
+                alerts.send_email([client.email or self.settings.alert_email],
+                                  f"AI Closer daily report - {day}", text)
+                safe(dcl_note, client.dcl_contact_id, text)
+            return text
+
+    def daily_reports_due(self) -> int:
+        """Hourly job: send the daily report to script-flow clients whose local time is DAILY_REPORT_HOUR."""
+        sent = 0
+        for client_id in self.active_client_ids():
+            with session_scope() as session:
+                client = session.get(Client, client_id)
+                due = script.is_script(client) and safety.local_now(client).hour == self.settings.daily_report_hour
+            if due:
+                self.daily_report(client_id)
+                sent += 1
+        return sent
 
     def _email_report(self, client: Client, stats: dict, summary: str):
         s = self.settings

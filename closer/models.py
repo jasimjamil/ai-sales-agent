@@ -106,6 +106,12 @@ class Client(Base):
     ghl_pipeline_id: Mapped[str] = mapped_column(String(200), default="")
     ghl_stage_ids: Mapped[dict] = mapped_column(JSON, default=dict)
 
+    # Conversation flow: "sales" = the AI sells freely up to the checkout link; "script" = the client's fixed
+    # message script (closer/script.py: note -> A -> B -> C video -> D, YES/NO hand-over, no payment links)
+    flow: Mapped[str] = mapped_column(String(16), default="sales", server_default="sales")
+    script: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)           # per-step templates; {} = default script
+    demo_video_url: Mapped[str] = mapped_column(Text, default="", server_default="")  # video sent at step C
+
     # Optional per-client overrides of the global caps (0 = use global)
     daily_invite_cap: Mapped[int] = mapped_column(Integer, default=0)
     daily_message_cap: Mapped[int] = mapped_column(Integer, default=0)
@@ -156,6 +162,9 @@ class Lead(Base):
     warm_nudges: Mapped[int] = mapped_column(Integer, default=0)
     first_contact_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     connected_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Script flow: last step sent (note | A | B | C | D) and when
+    script_step: Mapped[str] = mapped_column(String(8), default="", server_default="")
+    script_step_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_outbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     last_inbound_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     link_clicks: Mapped[int] = mapped_column(Integer, default=0)

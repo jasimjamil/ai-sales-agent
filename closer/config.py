@@ -62,10 +62,12 @@ class Settings(BaseSettings):
 
     # --- LinkedIn safety limits (per LinkedIn account, per day) ---------
     daily_invite_cap: int = 20
+    weekly_invite_cap: int = 100     # LinkedIn watches weekly invitations too (rolling 7 days)
     daily_message_cap: int = 50      # cold messages: openers + follow-ups
     daily_reply_cap: int = 150       # replies to people who wrote back
     # Warm-up: a newly connected LinkedIn account starts low and reaches the full caps after WARMUP_DAYS
     warmup_days: int = 28
+    daily_report_hour: int = 20      # script-flow clients get a daily numbers email at this local hour
     warmup_start_invites: int = 5
     warmup_start_messages: int = 10
     work_start_hour: int = 8         # local time of the client

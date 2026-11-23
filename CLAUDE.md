@@ -33,7 +33,8 @@ uvicorn closer.api:app --reload          # local server
 python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
                                          # buyer-list, guarantee, preview, status, add-test-lead,
-                                         # test-send, client-report, unipile-webhook, rotate-db-password
+                                         # test-send, test-reply, test-next, test-reset, daily-report,
+                                         # update-client, client-report, unipile-webhook, rotate-db-password
 ```
 
 ## Safety switches (.env)
@@ -42,7 +43,12 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 84 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 93 tests, demo.
+- ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
+  (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
+  NO = stop, no links, GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
+  weekly invite cap 100). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md).
+  Test with `test-send`, `test-reply`, `test-next` (plays A/D without waiting), `daily-report`.
 - ✅ Client-facing proof: `client-report <id>` (HTML: real leads, why, score, sample messages, conversations) and
   live test leads (`add-test-lead`, `test-send`, `test-reply` (reads the chat, no webhook needed), `test-reset`; `Lead.is_test` sends for real even while `DRY_RUN=true`). `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.

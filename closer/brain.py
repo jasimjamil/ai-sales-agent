@@ -44,6 +44,16 @@ class ReplyDecision(BaseModel):
     human_reason: str = Field(description="why the client should take over; empty if needs_human is false")
 
 
+ScriptIntent = Literal["answered", "wants_video", "yes", "no", "question", "asked_if_ai", "other"]
+
+
+class ScriptDecision(BaseModel):
+    intent: ScriptIntent
+    reply: str = Field(description="message to send; empty for yes / no / asked_if_ai")
+    needs_human: bool
+    human_reason: str = Field(description="why the client should take over; empty if needs_human is false")
+
+
 class SampleLead(BaseModel):
     name: str
     headline: str
@@ -154,6 +164,19 @@ class ClaudeBrain:
         )
         return self._ask(client, task + _fix(feedback), ReplyDecision, effort="medium")
 
+    def write_script_note(self, client: Client, lead: Lead, template: str, feedback: str = "") -> str:
+        task = prompts.SCRIPT_NOTE_TASK.format(
+            template=template, max_chars=get_settings().invite_note_max_chars, name=lead.name,
+            headline=lead.headline, about=lead.about or "-", signal=lead.intent_signal or "none")
+        return self._ask(client, task + _fix(feedback), WrittenMessage, effort="low").message.strip()
+
+    def decide_script(self, client: Client, lead: Lead, step_context: str, next_question: str, templates: dict,
+                      feedback: str = "") -> ScriptDecision:
+        task = prompts.SCRIPT_REPLY_TASK.format(
+            step_context=step_context, next_question=next_question, template_b=templates["B"],
+            template_c=templates["C"], name=lead.name, headline=lead.headline, history=format_history(lead, client))
+        return self._ask(client, task + _fix(feedback), ScriptDecision, effort="medium")
+
     def sample_leads(self, client: Client, count: int) -> list[SampleLead]:
         out: SampleLeads = self._ask(client, prompts.SAMPLE_LEADS_TASK.format(count=count), SampleLeads, effort="low")
         return out.leads[:count]
@@ -213,6 +236,29 @@ class FakeBrain:
                                  needs_human=False, human_reason="")
         return ReplyDecision(intent="question", reply="Thanks for replying! What made you curious about this?",
                              include_checkout_link=False, needs_human=False, human_reason="")
+
+    def write_script_note(self, client, lead, template, feedback=""):
+        first = (lead.name or "there").split()[0]
+        return template.replace("{Name}", first).replace("{offer}", "course")[:200]
+
+    def decide_script(self, client, lead, step_context, next_question, templates, feedback=""):
+        last_in = next((m.text for m in reversed(lead.messages) if m.direction == "in"), "").lower()
+        first = (lead.name or "there").split()[0]
+
+        def d(intent, reply=""):
+            return ScriptDecision(intent=intent, reply=reply, needs_human=False, human_reason="")
+        if any(w in last_in for w in ("bot", " ai?", "robot", "automated")):
+            return ScriptDecision(intent="asked_if_ai", reply="", needs_human=True, human_reason="Asked if this is AI")
+        if any(w in last_in for w in ("hold", "price", "how much", "sign me up", "i'm in", "want it")):
+            return d("yes")
+        if any(w in last_in for w in ("not interested", "no thanks", "not for me")):
+            return d("no")
+        if any(w in last_in for w in ("send it", "sure", "yes", "ok")):
+            return d("wants_video", templates["C"])
+        if "?" in last_in:
+            return d("question", f"Good one. It runs from your own LinkedIn. {next_question[0].upper()}{next_question[1:]}")
+        return d("answered", templates["B"].replace("[one line about their answer]", "Referrals are great.")
+                 .replace("{Name}", first).replace("{topic}", "your topic"))
 
     def sample_leads(self, client, count):
         return [SampleLead(name="Maria Lopez", headline="Founder, AI Skills Academy | Cohort courses for managers",

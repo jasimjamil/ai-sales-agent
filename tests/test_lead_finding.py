@@ -39,12 +39,14 @@ class FakeLinkedIn:
     def send_invite(self, account_id, provider_id, note="", force=False):
         self.sent = getattr(self, "sent", []) + [("invite", provider_id, note)]
 
-    def start_chat(self, account_id, provider_id, text, force=False):
+    def start_chat(self, account_id, provider_id, text, force=False, files=None):
         self.sent = getattr(self, "sent", []) + [("chat", provider_id, text)]
+        self.files = getattr(self, "files", []) + [f[0] for f in files or []]
         return f"chat-{provider_id}"
 
-    def send_message(self, account_id, chat_id, text, force=False):
+    def send_message(self, account_id, chat_id, text, force=False, files=None):
         self.sent = getattr(self, "sent", []) + [("message", chat_id, text)]
+        self.files = getattr(self, "files", []) + [f[0] for f in files or []]
 
     def get_profile(self, account_id, identifier):
         self.profile_reads += 1

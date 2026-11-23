@@ -16,6 +16,7 @@ DRY_RUN=true  -> sends are only logged (reads still use Unipile if keys are set)
 no Unipile keys -> demo profiles are returned so you can test lead finding
 """
 
+import base64
 import hashlib
 import logging
 import re
@@ -259,21 +260,32 @@ class UnipileClient:
             body["message"] = note[: get_settings().invite_note_max_chars]
         self._request("POST", f"/{account_id}/users/me/relation-requests", json=body)
 
-    def start_chat(self, account_id: str, provider_id: str, text: str, force: bool = False) -> str:
+    @staticmethod
+    def _attachments(files) -> list[dict]:
+        """files = [(filename, bytes, mimetype)] -> Unipile JSON attachments (base64; LinkedIn max 20 MB total)."""
+        return [{"content": base64.b64encode(data).decode(), "content_type": mime, "filename": name}
+                for name, data, mime in files or []]
+
+    def start_chat(self, account_id: str, provider_id: str, text: str, force: bool = False, files=None) -> str:
         """Send the first chat message to a 1st-degree connection. Returns the chat id."""
         if (self.dry_run and not force) or not self.configured:
-            log.info("[DRY_RUN] new chat -> %s | %s", provider_id, text)
+            log.info("[DRY_RUN] new chat -> %s | %s | %d file(s)", provider_id, text, len(files or []))
             return f"dry-chat-{uuid.uuid4().hex[:8]}"
+        body = {"users_ids": provider_id, "text": text}
+        if files:
+            body["attachments"] = self._attachments(files)
         # LinkedIn uses inboxes: a new 1-to-1 chat must start from the Classic primary inbox
-        data = self._request("POST", f"/{account_id}/inboxes/CLASSIC_PRIMARY/chats/send",
-                             json={"users_ids": provider_id, "text": text})
+        data = self._request("POST", f"/{account_id}/inboxes/CLASSIC_PRIMARY/chats/send", json=body)
         return (data or {}).get("chat_id", "")
 
-    def send_message(self, account_id: str, chat_id: str, text: str, force: bool = False) -> None:
+    def send_message(self, account_id: str, chat_id: str, text: str, force: bool = False, files=None) -> None:
         if (self.dry_run and not force) or not self.configured:
-            log.info("[DRY_RUN] message in chat %s | %s", chat_id, text)
+            log.info("[DRY_RUN] message in chat %s | %s | %d file(s)", chat_id, text, len(files or []))
             return
-        self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json={"text": text})
+        body = {"text": text}
+        if files:
+            body["attachments"] = self._attachments(files)
+        self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json=body)
 
     def chat_messages(self, account_id: str, chat_id: str, limit: int = 20) -> list[dict]:
         """Latest messages of a chat, newest first: {id, text, sender_id, is_sender, is_event, timestamp}."""

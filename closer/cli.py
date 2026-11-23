@@ -24,6 +24,9 @@
     python -m closer.cli test-send 7               # AI messages that test lead now (real, even in DRY_RUN)
     python -m closer.cli test-reply 7              # watch that chat 15 min; the AI answers each reply
     python -m closer.cli test-reset 7              # delete the AI's test messages and start again
+    python -m closer.cli test-next 7               # script flow: send step A or D now (no 2-3 day wait)
+    python -m closer.cli daily-report 1 [--send]   # script flow: today's numbers
+    python -m closer.cli update-client 1 examples/dcl_client.json   # apply a JSON file to an existing client
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
@@ -65,6 +68,14 @@ def main(argv=None):
     trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
     trp.add_argument("lead_id", type=int)
     trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
+    sub.add_parser("test-next", help="script flow: send the next timed step (A or D) to a test lead now"
+                   ).add_argument("lead_id", type=int)
+    dr = sub.add_parser("daily-report", help="today's numbers (script flow); --send emails it")
+    dr.add_argument("client_id", type=int)
+    dr.add_argument("--send", action="store_true")
+    uc = sub.add_parser("update-client", help="update a client from a JSON file (same format as add-client)")
+    uc.add_argument("client_id", type=int)
+    uc.add_argument("file")
     sub.add_parser("test-reset", help="delete the AI's test messages and start the test again").add_argument(
         "lead_id", type=int)
     cr = sub.add_parser("client-report")
@@ -153,6 +164,26 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "test-next":
+        result = Engine().script_next_now(args.lead_id)
+        print(result)
+        return 0 if result.startswith("sent") else 1
+    elif args.cmd == "daily-report":
+        print(Engine().daily_report(args.client_id, send=args.send))
+    elif args.cmd == "update-client":
+        data = json.load(open(args.file, encoding="utf-8"))
+        editable = {c.name for c in Client.__table__.columns} - {"id", "created_at", "public_token"}
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            if not c:
+                print("Client not found")
+                return 1
+            for field, value in data.items():
+                if field in editable:
+                    setattr(c, field, value)
+                else:
+                    print(f"Skipped unknown field '{field}'")
+            print(f"{c.name}: updated {', '.join(k for k in data if k in editable)}")
     elif args.cmd == "test-reset":
         for line in Engine().reset_test_lead(args.lead_id):
             print(line)
@@ -385,6 +416,8 @@ def main(argv=None):
                     value = value.lower() in ("1", "true", "yes")
                 elif col_type is int:
                     value = int(value)
+                elif col_type is dict:
+                    value = json.loads(value or "{}")
                 setattr(c, field, value)
                 if field == "unipile_account_id" and value:
                     c.linkedin_status, c.linkedin_status_at = "ok", utcnow()

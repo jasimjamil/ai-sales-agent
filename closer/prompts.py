@@ -169,3 +169,59 @@ REPORT_TASK = """Write a short, encouraging weekly report email body (plain text
 based on these numbers from the last 7 days. Mention 1 concrete highlight and 1 suggestion. Do not invent numbers.
 
 {stats}"""
+
+
+# ----- script flow (closer/script.py) -----------------------------------------------------------------------
+SCRIPT_NOTE_TASK = """Fill in the client's connection request note for this person. Keep every word of the template
+except the placeholders:
+- {{Name}} = their first name.
+- {{offer}} = a few words naming what they sell, from their headline/about (e.g. "AI cohort for managers",
+  "leadership coaching program"). Natural, lowercase where it reads better.
+The whole note must be at most {max_chars} characters including spaces; if it is too long, shorten the offer words.
+
+Template:
+{template}
+
+<profile>
+Name: {name}
+Headline: {headline}
+About: {about}
+Their signal: {signal}
+</profile>"""
+
+SCRIPT_REPLY_TASK = """You follow the client's fixed message script. Where we are: {step_context}
+
+Classify their LATEST message:
+- yes: they want it, ask to hold/reserve a spot, ask the price or how to start/join/pay, or say they're in.
+- no: not interested, no thanks, not for me, stop.
+- asked_if_ai: they sincerely ask if this is a bot, AI or automated.
+- wants_video: they agree to see the video (yes, sure, send it, ok, go ahead).
+- answered: they answered where their students/clients come from (or how they get them).
+- question: they ask something else, or say something that needs a short answer.
+- other: anything else.
+
+Write `reply`:
+- answered: template B. Replace [one line about their answer] with ONE short, natural sentence reacting to what
+  they said, {{Name}} with their first name and {{topic}} with what their course/program teaches (a few words,
+  e.g. "AI for managers"). Keep every other word of the template exactly.
+- wants_video: template C exactly (the video file is attached automatically).
+- question / other: answer in 1-2 short, friendly sentences in simple English, using only facts from the client
+  profile and the templates, then ask again: "{next_question}"
+- yes / no / asked_if_ai: empty reply (the client takes over or the bot stops).
+Never write a link. Never promise or claim anything that is not written in the client profile or templates.
+Set needs_human=true (empty reply) for complaints, refunds, custom deals or anything you are unsure about.
+
+Template B:
+{template_b}
+
+Template C:
+{template_c}
+
+<profile>
+Name: {name}
+Headline: {headline}
+</profile>
+
+<linkedin_conversation>
+{history}
+</linkedin_conversation>"""

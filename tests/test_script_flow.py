@@ -1,0 +1,204 @@
+"""The client's fixed script (Client.flow == "script"): note -> A -> B -> C (video) -> D, YES/NO, tags, caps, report."""
+
+from datetime import timedelta
+
+import pytest
+
+from closer import alerts, cli, safety
+from closer.db import session_scope, utcnow
+from closer.engine import Engine, InboundMessage
+from closer.models import Client, Lead, Message
+from closer.script import DEFAULT_SCRIPT
+from tests.conftest import FakeCRM
+from tests.test_lead_finding import FakeLinkedIn
+
+
+class ChatLinkedIn(FakeLinkedIn):
+    def __init__(self):
+        super().__init__()
+        self.inbox = []
+
+    def chat_messages(self, account_id, chat_id, limit=20):
+        return list(reversed(self.inbox))
+
+    def say(self, text):
+        self.inbox.append({"id": f"m{len(self.inbox)}", "text": text, "sender_id": "ACoT", "is_sender": False,
+                           "is_event": False, "timestamp": ""})
+
+
+@pytest.fixture
+def script_client(client_id, tmp_path):
+    video = tmp_path / "AI_Closer_Demo_v1.mp4"
+    video.write_bytes(b"\x00\x00\x00\x18ftypmp42 fake video")
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        c.flow, c.demo_video_url, c.email = "script", str(video), "owner@example.com"
+    return client_id
+
+
+def new_lead(client_id, **kw):
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id=kw.pop("provider_id", "ACoT"), name="Muhammad J.",
+                    headline="Founder, AI cohort for managers", status=kw.pop("status", "new"), score=9, **kw)
+        s.add(lead)
+        s.flush()
+        return lead.id
+
+
+def tags(name="Muhammad J."):
+    return [t for c in FakeCRM.calls if c[0] == "tags" and c[1] == name for t in c[2]]
+
+
+def test_whole_script_with_a_test_lead(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+
+    # Day 1 note (already connected test profile -> sent as a chat message)
+    result = engine.contact_test_lead(lead_id)
+    assert result.startswith("sent (message): Hi Muhammad, saw your course. Quick question")
+    # A (no 2-day wait in the test)
+    assert engine.script_next_now(lead_id).startswith("sent step A: Thanks for connecting, Muhammad.")
+    assert engine.script_next_now(lead_id).startswith("nothing timed")
+
+    # They answer the question -> B
+    li.say("Mostly referrals and a bit of LinkedIn")
+    lines = engine.check_test_replies(lead_id)
+    assert lines[-1].startswith("AI answered (answered): Makes sense. Referrals are great. That's why I built")
+    assert "Can I send you a 50-sec video" in lines[-1] and "http" not in lines[-1]
+
+    # Off-script question -> short answer + back to the video question, step stays B
+    li.say("Does it post for me?")
+    assert "can i send you the 50-sec video" in engine.check_test_replies(lead_id)[-1].lower()
+
+    # Yes to the video -> C with the file attached
+    li.say("sure, send it")
+    assert engine.check_test_replies(lead_id)[-1].startswith("AI answered (wants_video): Here it is.")
+    assert li.files == ["AI_Closer_Demo_v1.mp4"]
+    assert "video-sent" in tags() and "answered" in tags()
+
+    # No answer after the video -> D once
+    assert engine.script_next_now(lead_id).startswith("sent step D: Hey Muhammad, did you get a chance")
+    assert engine.script_next_now(lead_id).startswith("nothing timed")
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        assert lead.script_step == "D" and lead.status == "replied"
+        assert [m.kind for m in lead.messages if m.direction == "out"] == [
+            "opener", "followup", "reply", "reply", "video", "followup"]
+
+
+def test_yes_stops_the_bot_and_alerts_the_owner(script_client, monkeypatch):
+    sent_alerts = []
+    monkeypatch.setattr(alerts, "notify", lambda key, subject, text, client_email="", every_hours=6:
+                        sent_alerts.append((subject, client_email, text)) or True)
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    before = len(li.sent)
+    li.say("Looks good, can you hold a spot for me?")
+    engine.check_test_replies(lead_id)
+    assert len(li.sent) == before  # the AI does not answer - the owner closes
+    assert sent_alerts and sent_alerts[0][0].startswith("YES from Muhammad J.")
+    assert sent_alerts[0][1] == "owner@example.com" and "hold a spot" in sent_alerts[0][2]
+    assert "yes" in tags()
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        assert lead.needs_human and lead.status == "interested"
+    li.say("hello?")
+    engine.check_test_replies(lead_id)
+    assert len(li.sent) == before  # stays stopped
+
+
+def test_no_stops_for_good(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    before = len(li.sent)
+    li.say("Thanks, but not interested")
+    engine.check_test_replies(lead_id)
+    assert len(li.sent) == before and "no" in tags()
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).status == "lost"
+
+
+def test_missing_video_goes_to_the_owner_instead_of_sending_here_it_is(script_client):
+    with session_scope() as s:
+        s.get(Client, script_client).demo_video_url = ""
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    li.say("sure, send it")
+    assert "held_video" in engine.check_test_replies(lead_id)[-1]
+    assert not any("Here it is" in m[2] for m in li.sent)
+
+
+def test_real_lead_invite_accept_then_a_after_two_days(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client)
+    assert engine.send_outreach(script_client, pace=False) == 1
+    assert li.sent[-1][0] == "invite" and li.sent[-1][2].startswith("Hi Muhammad, saw your course.")
+    assert "invited" in tags()
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "note"
+
+    assert engine.handle_accepted("acc-1", "ACoT")
+    assert "accepted" in tags()
+    assert engine.run_followups(script_client)["followups"] == 0  # not 2 days yet
+    with session_scope() as s:
+        s.get(Lead, lead_id).connected_at = utcnow() - timedelta(days=2, hours=1)
+    assert engine.run_followups(script_client)["followups"] == 1
+    assert li.sent[-1][2] == DEFAULT_SCRIPT["A"].replace("{Name}", "Muhammad")
+    assert engine.run_followups(script_client)["followups"] == 0  # A only once
+
+
+def test_accepted_without_note_gets_a_right_away(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, status="invited", is_connected=True)
+    assert engine.send_outreach(script_client, pace=False) == 1
+    assert li.sent[-1][2].startswith("Thanks for connecting, Muhammad.")
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "A"
+
+
+def test_inbound_reply_on_server_answers_with_b(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, status="contacted", is_connected=True, chat_id="chat-T", script_step="A")
+    lid, mid = engine.handle_inbound(InboundMessage(account_id="acc-1", chat_id="chat-T", sender_provider_id="ACoT",
+                                                    text="From my newsletter mostly", message_id="x1"))
+    assert lid == lead_id
+    assert engine.respond_to_lead(lid, mid, delay=False) == "replied:answered"
+    assert li.sent[-1][2].startswith("Makes sense.")
+
+
+def test_weekly_invite_cap_of_100(script_client):
+    with session_scope() as s:
+        c = s.get(Client, script_client)
+        c.daily_invite_cap = 25
+        lead_id = new_lead(script_client)
+        for i in range(100):
+            s.add(Message(lead_id=lead_id, client_id=c.id, direction="out", kind="invite", text="",
+                          created_at=utcnow() - timedelta(days=1 + i % 5)))
+        s.flush()
+        assert safety.remaining_invites(s, c) == 0
+        assert safety.invite_cap(c) == 25  # no warm-up set in the fixture
+
+
+def test_daily_report_numbers(script_client, capsys):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    li.say("Referrals")
+    engine.check_test_replies(lead_id)
+    li.say("ok send it")
+    engine.check_test_replies(lead_id)
+    text = engine.daily_report(script_client, send=False)
+    assert "Answered: 1" in text and "Videos sent: 1" in text and "YES: 0" in text
+    assert cli.main(["daily-report", str(script_client)]) == 0
+    assert "Invites sent: 0" in capsys.readouterr().out

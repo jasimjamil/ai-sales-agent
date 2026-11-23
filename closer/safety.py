@@ -17,7 +17,7 @@ from .config import get_settings
 from .models import Client, Message
 
 COLD_KINDS = ("opener", "followup", "nudge")
-REPLY_KINDS = ("reply", "manual")
+REPLY_KINDS = ("reply", "manual", "video")
 
 # Strong "stop" signals: the lead is closed immediately, without asking the AI.
 # Softer answers ("not interested", "no thanks") are classified by the AI.
@@ -70,6 +70,10 @@ def in_quiet_hours(client: Client, now_utc: datetime | None = None) -> bool:
     return s.quiet_start_hour <= h < s.quiet_end_hour
 
 
+def start_of_local_day_utc(client: Client, now_utc: datetime | None = None) -> datetime:
+    return _start_of_local_day_utc(client, now_utc)
+
+
 def _start_of_local_day_utc(client: Client, now_utc: datetime | None = None) -> datetime:
     now = local_now(client, now_utc)
     start_local = now.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -117,8 +121,17 @@ def message_cap(client: Client) -> int:
     return _warmed_up(client.daily_message_cap or s.daily_message_cap, s.warmup_start_messages, client)
 
 
+def invites_last_7_days(session, client: Client, now_utc: datetime | None = None) -> int:
+    since = (now_utc or datetime.now(timezone.utc)).replace(tzinfo=None) - timedelta(days=7)
+    return session.execute(select(func.count(Message.id)).where(
+        Message.client_id == client.id, Message.direction == "out", Message.kind == "invite",
+        Message.created_at >= since)).scalar_one()
+
+
 def remaining_invites(session, client: Client, now_utc=None) -> int:
-    return max(0, invite_cap(client) - sent_today(session, client, ("invite",), now_utc))
+    today = invite_cap(client) - sent_today(session, client, ("invite",), now_utc)
+    week = get_settings().weekly_invite_cap - invites_last_7_days(session, client, now_utc)
+    return max(0, min(today, week))
 
 
 def remaining_cold_messages(session, client: Client, now_utc=None) -> int:

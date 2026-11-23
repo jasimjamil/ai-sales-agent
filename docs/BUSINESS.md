@@ -81,6 +81,21 @@ and the guarantee must be honoured exactly.
 | Day-1 Buyer List | `engine.build_buyer_list` |
 | Guarantee | `client_stats()["first_month_guarantee"]`, `closer.cli guarantee` |
 
+## Part 1 for DCL itself: the fixed outreach script (client brief "Part 1 - AI Outreach on my LinkedIn")
+DCL sells AI Closer from its founder's own LinkedIn with a fixed script (`Client.flow = "script"`,
+`closer/script.py`, settings in `examples/dcl_script_update.json`):
+- Lead Finder: course creators, coaches, consultants selling to professionals, offer $300+ or no price shown.
+  Skip fitness, ASMR, hobby, beauty, AI automation builders, very big names, anyone already contacted.
+- Script: note (day 1, max 200 chars) -> A (accepted, no answer after 2 days) -> B (they answered: one line about
+  their answer + pitch + "can I send a 50-sec video?") -> C (yes to video: text + demo video file) -> D (no answer
+  3 days after C, once). Claude only fills {Name}, {offer}, {topic} and B's one line.
+- YES (hold a spot / want it / price question) -> bot stops for that person, tag `yes`, owner alerted at once; the
+  founder closes personally. NO -> stop for good, tag `no`. Other questions -> short answer, back to the step.
+  Never any payment link.
+- Max 25 invites/day and 100/week, 50 messages/day. GHL tags: invited, accepted, answered, video-sent, yes, no.
+  Daily report at 20:00 Bucharest: invites, accepted, answered, videos, YES, NO.
+- Payment, checkout and funnel are Part 2 (later). Other clients keep the "sales" flow until they ask for a script.
+
 ## Risks to be honest about with clients
 - LinkedIn does not allow automation; any tool doing outreach risks account restrictions. Mitigated with low daily
   caps, working hours and human-like delays. Sales Navigator / Premium recommended.
