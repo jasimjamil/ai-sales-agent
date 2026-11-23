@@ -114,7 +114,7 @@ def test_test_send_again_after_accepting_sends_the_opener(client_id):
         s.flush()
         lead_id = lead.id
     assert "without a note" in engine.contact_test_lead(lead_id)
-    assert engine.contact_test_lead(lead_id).startswith("not accepted yet")
+    assert engine.contact_test_lead(lead_id).startswith("not sent")
     li.accepted = True
     assert engine.contact_test_lead(lead_id).startswith("sent (message)")
     with session_scope() as s:

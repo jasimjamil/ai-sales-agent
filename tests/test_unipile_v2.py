@@ -110,7 +110,7 @@ def test_profile_uses_v2_fields(li):
 
 
 def test_sending_requests(li):
-    client, fake = li({("POST", f"/{ACC}/chats/send"): (200, {"object": "ChatStarted", "chat_id": "chat9",
+    client, fake = li({("POST", f"/{ACC}/inboxes/CLASSIC_PRIMARY/chats/send"): (200, {"object": "ChatStarted", "chat_id": "chat9",
                                                                "message_id": "m1"})}, dry_run=False)
     client.send_invite(ACC, "ACoAA1", "Hi Ali, saw your post")
     chat_id = client.start_chat(ACC, "ACoAA1", "Hello!")

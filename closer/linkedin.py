@@ -264,7 +264,9 @@ class UnipileClient:
         if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] new chat -> %s | %s", provider_id, text)
             return f"dry-chat-{uuid.uuid4().hex[:8]}"
-        data = self._request("POST", f"/{account_id}/chats/send", json={"users_ids": provider_id, "text": text})
+        # LinkedIn uses inboxes: a new 1-to-1 chat must start from the Classic primary inbox
+        data = self._request("POST", f"/{account_id}/inboxes/CLASSIC_PRIMARY/chats/send",
+                             json={"users_ids": provider_id, "text": text})
         return (data or {}).get("chat_id", "")
 
     def send_message(self, account_id: str, chat_id: str, text: str, force: bool = False) -> None:

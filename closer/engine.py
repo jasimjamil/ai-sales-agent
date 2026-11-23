@@ -593,8 +593,8 @@ class Engine:
                         raise
                     except LinkedInError as e:
                         if accepted_check:
-                            return ("not accepted yet - accept the connection request on LinkedIn, then run "
-                                    f"test-send again ({e})")
+                            return ("not sent - if the connection request isn't accepted yet, accept it on "
+                                    f"LinkedIn and run test-send again. LinkedIn/Unipile said: {e}")
                         raise
                     if not lead.is_connected:
                         lead.is_connected, lead.connected_at = True, utcnow()

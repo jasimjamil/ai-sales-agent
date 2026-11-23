@@ -61,7 +61,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
   (`scripts/fetch_unipile_docs.sh` refreshes them; read the `reference_*.md` OpenAPI pages before changing calls).
   All LinkedIn routes are `/v2/{account_id}/...`; people search `/linkedin/search/people` (cursor pagination),
   posts `/linkedin/search/posts`, comments/reactions `/posts/{id}/comments|reactions`, invites
-  `/users/me/relation-requests`, chats `/chats/send` + `/chats/{id}/messages/send`, hosted auth `POST /auth/link`
+  `/users/me/relation-requests`, chats `/inboxes/CLASSIC_PRIMARY/chats/send` + `/chats/{id}/messages/send`, hosted auth `POST /auth/link`
   (redirect back to `/linkedin-connected?account_id=&state=<client.public_token>`), webhook endpoint with
   `message.new`, `relation.new`, `account.*` events (`closer.cli unipile-webhook` registers it).
   Not yet verified against the live account: everything except `GET /accounts`.
