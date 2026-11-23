@@ -933,6 +933,32 @@ class Engine:
             stats["followups"] += 1
             session.commit()
 
+    def send_test_video(self, lead_id: int) -> str:
+        """Demo helper: send step C (the 'Here it is' text + the demo video) to a test lead right now."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return "not a test lead"
+            client = lead.client
+            text = script.templates(client)["C"]
+            try:
+                files = self._demo_video(client)
+                self._send_chat(client, lead, text, files=files)
+            except LinkedInError as e:  # includes SendFailed (video missing / too big)
+                self._note_li_error(client, e)
+                return f"failed: {e}"
+            self._record(session, lead, "out", "video", text)
+            if not lead.is_connected:
+                lead.is_connected, lead.connected_at = True, utcnow()
+            lead.first_contact_at = lead.first_contact_at or utcnow()
+            self._script_mark(client, lead, "C")
+            crm = self.crm_factory(client)
+            self._set_status(session, lead, CONTACTED, crm)
+            safe(crm.ensure_contact, lead)
+            safe(crm.add_tags, lead, [script.TAGS["video"]])
+            safe(crm.add_note, lead, f"TEST - AI sent the demo video ({files[0][0]}):\n{text}")
+            return f"sent (message + video {files[0][0]}): {text}"
+
     def script_next_now(self, lead_id: int) -> str:
         """Test helper: play the next timed step (A or D) for a test lead now, without waiting 2-3 days."""
         with session_scope() as session:

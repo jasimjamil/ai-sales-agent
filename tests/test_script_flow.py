@@ -211,3 +211,14 @@ def test_demo_video_shipped_with_the_code_is_found(script_client):
         files = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM)._demo_video(c)
     name, data, mime = files[0]
     assert name == "AI_Closer_Demo_v1.mp4" and mime == "video/mp4" and 0 < len(data) < 20 * 1024 * 1024
+
+
+def test_send_test_video_right_away(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    assert engine.send_test_video(lead_id).startswith("sent (message + video AI_Closer_Demo_v1.mp4): Here it is.")
+    assert li.files == ["AI_Closer_Demo_v1.mp4"] and "video-sent" in tags()
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "C"
+    assert engine.script_next_now(lead_id).startswith("sent step D")  # D can be shown right after
