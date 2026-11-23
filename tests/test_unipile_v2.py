@@ -228,23 +228,29 @@ def test_webhook_calls_use_the_service_key(monkeypatch):
     assert seen[1][1] == "acct_key"
 
 
-def test_files_are_sent_as_multipart_with_fallback_field(monkeypatch):
+def test_files_are_sent_as_an_indexed_multipart_array(monkeypatch):
     import httpx
     from closer.linkedin import UnipileClient
     calls = []
 
     def fake_request(method, url, headers=None, **kw):
-        field = kw["files"][0][0]
-        calls.append((url.rsplit("/v2", 1)[-1], kw["data"], field, kw["files"][0][1][0]))
-        status = 400 if field == "attachments" else 200
-        return httpx.Response(status, json={"detail": "bad field"} if status == 400 else {"object": "MessageSent"},
-                              request=httpx.Request(method, url))
+        calls.append((url.rsplit("/v2", 1)[-1], kw["data"], [p[0] for p in kw["files"]]))
+        ok = kw["files"][0][0] == "attachments[0]"
+        return httpx.Response(200 if ok else 400, json={"object": "MessageSent"} if ok else
+                              {"detail": "body/attachments : Expected array"}, request=httpx.Request(method, url))
 
     monkeypatch.setattr(httpx, "request", fake_request)
+    UnipileClient._multipart_ok = None
     li = UnipileClient(dsn="https://api.unipile.com/v2", api_key="k")
     li.send_message("acc_1", "chat_1", "Here it is.", force=True, files=[("demo.mp4", b"x" * 10, "video/mp4")])
-    assert calls[0] == ("/acc_1/chats/chat_1/messages/send", {"text": "Here it is."}, "attachments", "demo.mp4")
-    assert calls[1][2] == "attachments[]"  # retried once with the array field name
+    assert calls[0] == ("/acc_1/chats/chat_1/messages/send",
+                        {"text": "Here it is.", "attachments[0][filename]": "demo.mp4",
+                         "attachments[0][content_type]": "video/mp4"}, ["attachments[0][content]"])
+    assert calls[1][2] == ["attachments[0]"]
+    calls.clear()
+    li.send_message("acc_1", "chat_1", "Again", force=True, files=[("demo.mp4", b"x", "video/mp4")])
+    assert len(calls) == 1 and calls[0][2] == ["attachments[0]"]  # the working format is remembered
+    UnipileClient._multipart_ok = None
 
 
 def test_too_large_is_not_retried(monkeypatch):

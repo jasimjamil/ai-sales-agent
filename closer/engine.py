@@ -31,7 +31,7 @@ from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
 from .db import session_scope, utcnow
-from .linkedin import AccountDisconnected, LinkedInError, RateLimited, UnipileClient
+from .linkedin import AccountDisconnected, FilesRefused, LinkedInError, RateLimited, UnipileClient
 from .models import (
     ACTIVE_CONVERSATION,
     CLOSED,
@@ -804,6 +804,32 @@ class Engine:
             cache[src] = [(name, data, mime)]
         return cache[src]
 
+    def _video_link(self, client: Client) -> str:
+        """Public link to the demo video: the URL itself, or our server's /media/... for a file in media/."""
+        src = (client.demo_video_url or "").strip()
+        if src.startswith(("http://", "https://")):
+            return src
+        base = self.settings.public_base_url.rstrip("/")
+        path = Path(src)
+        if base.startswith("https://") and not path.is_absolute() and path.parts[:1] == ("media",):
+            return f"{base}/{path.as_posix()}"
+        return ""
+
+    def _send_video(self, client: Client, lead: Lead, text: str, files) -> str:
+        """Send the text with the video attached. If Unipile refuses every attachment format, send the text
+        with a link that plays the video instead. Returns the text that was sent."""
+        try:
+            self._send_chat(client, lead, text, files=files)
+            return text
+        except FilesRefused as e:
+            link = self._video_link(client)
+            if not link:
+                raise
+            log.warning("Video attachment refused for lead %s (%s) - sending a link instead", lead.id, e)
+            text = f"{text}\n{link}"
+            self._send_chat(client, lead, text)
+            return text
+
     def _script_respond(self, session, client: Client, lead: Lead, crm) -> str:
         tpl = script.templates(client)
         step = lead.script_step or ""
@@ -865,7 +891,10 @@ class Engine:
                 return "held_video"
             kind, new_step = "video", "C"
         try:
-            self._send_chat(client, lead, text, files=files)
+            if files:
+                text = self._send_video(client, lead, text, files)
+            else:
+                self._send_chat(client, lead, text)
         except LinkedInError as e:
             self._note_li_error(client, e)
             log.warning("Script reply to lead %s failed: %s", lead.id, e)
@@ -943,7 +972,7 @@ class Engine:
             text = script.templates(client)["C"]
             try:
                 files = self._demo_video(client)
-                self._send_chat(client, lead, text, files=files)
+                text = self._send_video(client, lead, text, files)
             except LinkedInError as e:  # includes SendFailed (video missing / too big)
                 self._note_li_error(client, e)
                 return f"failed: {e}"
@@ -957,7 +986,8 @@ class Engine:
             safe(crm.ensure_contact, lead)
             safe(crm.add_tags, lead, [script.TAGS["video"]])
             safe(crm.add_note, lead, f"TEST - AI sent the demo video ({files[0][0]}):\n{text}")
-            return f"sent (message + video {files[0][0]}): {text}"
+            how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
+            return f"sent (message + {how}): {text}"
 
     def script_next_now(self, lead_id: int) -> str:
         """Test helper: play the next timed step (A or D) for a test lead now, without waiting 2-3 days."""

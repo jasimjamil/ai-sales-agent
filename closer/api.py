@@ -12,10 +12,12 @@ import os
 import re
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import func, select, text
 
@@ -55,6 +57,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="DCL AI Closer", lifespan=lifespan)
+_MEDIA = Path(__file__).resolve().parent.parent / "media"
+if _MEDIA.is_dir():  # demo videos (fallback link when LinkedIn refuses the attachment)
+    app.mount("/media", StaticFiles(directory=str(_MEDIA)), name="media")
 
 
 # ------------------------------------------------------------------ security

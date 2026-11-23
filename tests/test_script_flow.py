@@ -222,3 +222,31 @@ def test_send_test_video_right_away(script_client):
     with session_scope() as s:
         assert s.get(Lead, lead_id).script_step == "C"
     assert engine.script_next_now(lead_id).startswith("sent step D")  # D can be shown right after
+
+
+def test_video_falls_back_to_a_link_when_every_attachment_format_is_refused(script_client, monkeypatch):
+    from closer.config import get_settings
+    from closer.linkedin import FilesRefused
+    monkeypatch.setattr(get_settings(), "public_base_url", "https://closer.example.com")
+
+    class RefusingLinkedIn(FakeLinkedIn):
+        def send_message(self, account_id, chat_id, text, force=False, files=None):
+            if files:
+                raise FilesRefused("body/attachments : Expected array")
+            return super().send_message(account_id, chat_id, text, force)
+
+    li = RefusingLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        s.get(Client, script_client).demo_video_url = "media/AI_Closer_Demo_v1.mp4"
+    lead_id = new_lead(script_client, is_test=True, is_connected=True, chat_id="chat-T")
+    result = engine.send_test_video(lead_id)
+    assert result.startswith("sent (message + video as a link")
+    assert li.sent[-1][2].endswith("\nhttps://closer.example.com/media/AI_Closer_Demo_v1.mp4")
+
+
+def test_media_folder_is_served(script_client):
+    from fastapi.testclient import TestClient
+    from closer.api import app
+    r = TestClient(app).get("/media/AI_Closer_Demo_v1.mp4")
+    assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
