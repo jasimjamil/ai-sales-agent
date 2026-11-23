@@ -59,3 +59,32 @@ def test_client_report(engine, client_id, tmp_path):
     assert "what your AI Closer is doing" in page and "Who the AI found for you" in page
     assert "Connection request note" in page and "Test mode" in page
     assert "<script" not in page.lower()
+
+
+def test_invitation_note_refused_is_sent_without_note(client_id):
+    from closer.linkedin import LinkedInError
+
+    class NoteRefusingLinkedIn(FakeLinkedIn):
+        def send_invite(self, account_id, provider_id, note="", force=False):
+            if note:
+                raise LinkedInError('Unipile -> 400: "You have reached the maximum number of characters for the custom message."')
+            return super().send_invite(account_id, provider_id, note, force)
+
+    li = NoteRefusingLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id="ACoX", name="Max Test", status="new", is_test=True, score=10)
+        s.add(lead)
+        s.flush()
+        lead_id = lead.id
+    assert "without a note" in engine.contact_test_lead(lead_id)
+    assert li.sent[-1] == ("invite", "ACoX", "")
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        assert lead.status == "invited" and lead.first_contact_at is None  # opener goes out after acceptance
+
+
+def test_invite_notes_respect_linkedins_200_characters():
+    from closer import quality
+    assert quality.check_message("x" * 201, kind="invite")
+    assert quality.check_message("Hi Ali, " + "x" * 150, kind="invite", lead_name="Ali") == []

@@ -122,7 +122,8 @@ class ClaudeBrain:
 
     def write_opener(self, client: Client, lead: Lead, as_invite_note: bool, feedback: str = "") -> str:
         length_rule = (
-            "This goes in a LinkedIn connection request note: MAXIMUM 280 characters."
+            f"This goes in a LinkedIn connection request note: MAXIMUM {get_settings().invite_note_max_chars - 10} "
+            "characters including spaces (LinkedIn rejects longer notes). One or two short sentences."
             if as_invite_note
             else "Maximum 3 short sentences."
         )

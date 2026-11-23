@@ -177,6 +177,23 @@ class Engine:
     def linkedin_ready(client: Client) -> bool:
         return bool(client.unipile_account_id) and client.linkedin_status != "disconnected"
 
+    def _invite(self, client: Client, lead: Lead, note: str, force: bool = False) -> str:
+        """Send a connection request. If LinkedIn refuses the note (too long, or no notes left this month on a
+        free account), send the request without a note; the first message then goes out after they accept.
+        Returns the note that was actually sent ("" if none)."""
+        note = (note or "")[: self.settings.invite_note_max_chars]
+        try:
+            self.li.send_invite(client.unipile_account_id, lead.provider_id, note, force=force)
+            return note
+        except (AccountDisconnected, RateLimited):
+            raise
+        except LinkedInError as e:
+            if not note or not any(w in str(e).lower() for w in ("custom message", "character", "note")):
+                raise
+            log.info("LinkedIn refused the invitation note for lead %s (%s) - sending without a note", lead.id, e)
+            self.li.send_invite(client.unipile_account_id, lead.provider_id, "", force=force)
+            return ""
+
     def _checked(self, lead: Lead, channel: str, kind: str, write, force_link: bool = False) -> str:
         """Write with the AI, then check with quality.py. One rewrite with the problems explained.
         `write(feedback)` returns the raw text. Raises QualityFailed if it still isn't good enough."""
@@ -520,11 +537,10 @@ class Engine:
                                              lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
                                                                                 feedback=fb))
                     if needs_invite:
-                        self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300],
-                                            force=lead.is_test)
-                        self._record(session, lead, "out", "invite", text[:300])
+                        sent_note = self._invite(client, lead, text, force=lead.is_test)
+                        self._record(session, lead, "out", "invite", sent_note)
                         lead.status = INVITED
-                        if with_note:
+                        if sent_note:
                             lead.first_contact_at = utcnow()
                     else:
                         self._send_chat(client, lead, text)
@@ -572,10 +588,14 @@ class Engine:
                     lead.first_contact_at = utcnow()
                     self._set_status(session, lead, CONTACTED, crm)
                 else:
-                    self.li.send_invite(client.unipile_account_id, lead.provider_id, text[:300], force=True)
-                    self._record(session, lead, "out", "invite", text[:300])
+                    sent_note = self._invite(client, lead, text, force=True)
+                    self._record(session, lead, "out", "invite", sent_note)
                     lead.status = INVITED
-                    lead.first_contact_at = utcnow()
+                    if sent_note:
+                        lead.first_contact_at = utcnow()
+                    else:
+                        text = "(connection request without a note - LinkedIn refused the note; the AI's first " \
+                               "message will be sent after you accept)"
                     safe(crm.move_stage, lead)
             except QualityFailed as q:
                 return f"held by the quality check: {q}"

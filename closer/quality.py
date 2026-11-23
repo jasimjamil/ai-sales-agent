@@ -33,7 +33,7 @@ def check_message(text: str, *, lead_name: str = "", channel: str = "linkedin", 
     if not text:
         return ["the message is empty"]
 
-    limit = LIMITS["invite"] if kind == "invite" else LIMITS.get(channel, LIMITS["linkedin"])
+    limit = get_settings().invite_note_max_chars if kind == "invite" else LIMITS.get(channel, LIMITS["linkedin"])
     if len(text) > limit:
         problems.append(f"it is {len(text)} characters; the limit is {limit}")
 

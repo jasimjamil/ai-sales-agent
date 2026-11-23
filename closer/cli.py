@@ -136,9 +136,12 @@ def main(argv=None):
     elif args.cmd == "add-test-lead":
         return _add_test_lead(args.client_id, args.profile)
     elif args.cmd == "test-send":
-        print(Engine().contact_test_lead(args.lead_id))
-        print("\nNow ask your friend to accept/reply on LinkedIn. The AI answers within about a minute,")
-        print("and you can watch the card move in GHL (needs the Unipile webhook: python -m closer.cli unipile-webhook).")
+        result = Engine().contact_test_lead(args.lead_id)
+        print(result)
+        if not result.startswith("sent"):
+            return 1
+        print("\nNow accept the request / reply on LinkedIn with the test account. The AI answers within about a")
+        print("minute, and the card moves in GHL (needs the Unipile webhook: python -m closer.cli unipile-webhook).")
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)

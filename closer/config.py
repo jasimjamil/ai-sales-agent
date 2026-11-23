@@ -81,6 +81,8 @@ class Settings(BaseSettings):
     # Send the first message inside the connection request note (needs LinkedIn Premium for
     # unlimited notes). If false: plain invite, first message is sent after they accept.
     invite_with_note: bool = True
+    # LinkedIn's limit for a connection-request note: 200 characters on normal accounts (300 with Premium)
+    invite_note_max_chars: int = 200
     min_lead_score: int = 7          # 1-10; leads below this are skipped
     leads_to_score_per_day: int = 60 # per client, keeps AI cost under control
     search_page_size: int = 25       # profiles per people search page

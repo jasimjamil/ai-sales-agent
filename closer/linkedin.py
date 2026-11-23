@@ -254,7 +254,7 @@ class UnipileClient:
             return
         body = {"user_id": provider_id}
         if note:
-            body["message"] = note[:300]
+            body["message"] = note[: get_settings().invite_note_max_chars]
         self._request("POST", f"/{account_id}/users/me/relation-requests", json=body)
 
     def start_chat(self, account_id: str, provider_id: str, text: str, force: bool = False) -> str:
