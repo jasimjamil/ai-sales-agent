@@ -202,3 +202,12 @@ def test_daily_report_numbers(script_client, capsys):
     assert "Answered: 1" in text and "Videos sent: 1" in text and "YES: 0" in text
     assert cli.main(["daily-report", str(script_client)]) == 0
     assert "Invites sent: 0" in capsys.readouterr().out
+
+
+def test_demo_video_shipped_with_the_code_is_found(script_client):
+    with session_scope() as s:
+        c = s.get(Client, script_client)
+        c.demo_video_url = "media/AI_Closer_Demo_v1.mp4"
+        files = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM)._demo_video(c)
+    name, data, mime = files[0]
+    assert name == "AI_Closer_Demo_v1.mp4" and mime == "video/mp4" and 0 < len(data) < 20 * 1024 * 1024

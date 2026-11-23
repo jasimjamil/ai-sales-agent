@@ -20,6 +20,7 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import httpx
 from sqlalchemy import func, select
@@ -86,6 +87,9 @@ class InboundMessage:
     message_id: str = ""
     sender_name: str = ""
     from_self: bool = False
+
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def _parse_time(value) -> datetime | None:
@@ -782,8 +786,11 @@ class Engine:
                     raise SendFailed(f"could not download the demo video: {e}") from e
                 data, mime = r.content, mime or r.headers.get("content-type", "").split(";")[0]
             else:
+                path = Path(src).expanduser()
+                if not path.is_absolute():  # e.g. media/AI_Closer_Demo_v1.mp4, shipped with the code
+                    path = PROJECT_ROOT / path
                 try:
-                    with open(src, "rb") as f:
+                    with open(path, "rb") as f:
                         data = f.read()
                 except OSError as e:
                     raise SendFailed(f"could not read the demo video: {e}") from e
