@@ -37,6 +37,9 @@ class Settings(BaseSettings):
     # (older accounts show a DSN like "api8.unipile.com:13851" - both work)
     unipile_dsn: str = ""
     unipile_api_key: str = ""
+    # Unipile "Service Key" (dashboard: API Keys > Service Keys). Only needed to register the webhook
+    # (closer.cli unipile-webhook); account API keys are refused there. Keep it on your Mac only.
+    unipile_service_key: str = ""
     # Optional: the signing secret Unipile shows for the webhook endpoint (extra check on every delivery)
     unipile_webhook_secret: str = ""
 

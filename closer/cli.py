@@ -36,7 +36,7 @@ from sqlalchemy import select
 
 from .config import get_settings
 from .crm import CRMError, GHLClient
-from .linkedin import LinkedInError
+from .linkedin import WEBHOOK_EVENTS, LinkedInError
 from .db import OldDatabaseError, database_label, init_db, session_scope, utcnow
 from .engine import Engine
 from .models import Client, Lead
@@ -161,6 +161,13 @@ def main(argv=None):
             created = li.create_webhook(url)
         except LinkedInError as e:
             print("Unipile error:", e)
+            if "service api key" in str(e).lower() or "insufficient_permissions" in str(e).lower():
+                print("\nUnipile needs a *Service Key* for webhooks. Either:")
+                print("  A) Unipile dashboard > API Keys > Service Keys > Create Service Key, put it in .env as")
+                print("     UNIPILE_SERVICE_KEY=...   then run this command again; or")
+                print("  B) Unipile dashboard > Webhooks > Add endpoint, and paste this Endpoint URL:")
+                print(f"     {url}")
+                print(f"     Event types: {', '.join(WEBHOOK_EVENTS)}")
             return 1
         print(f"Webhook registered (id {created.get('id')}) for: {', '.join(created.get('trigger_events', []))}")
         if created.get("secret"):

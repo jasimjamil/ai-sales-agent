@@ -42,7 +42,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 79 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 80 tests, demo.
 - ✅ Client-facing proof: `client-report <id>` (HTML: real leads, why, score, sample messages, conversations) and
   live test leads (`add-test-lead`, `test-send`; `Lead.is_test` sends for real even while `DRY_RUN=true`). `closer.cli preview <id>` shows sample AI
   messages for a client (nothing saved/sent) - use it to check quality before going live.

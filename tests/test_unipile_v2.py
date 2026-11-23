@@ -207,3 +207,22 @@ def test_connect_callback_saves_account(setup_lead, engine):
         c = s.get(Client, client_id)
         assert c.unipile_account_id == "acc_NEW" and c.linkedin_status == "ok" and c.linkedin_connected_at
     assert TestClient(api.app).get("/linkedin-connected?error_type=user_cancelled").status_code == 400
+
+
+def test_webhook_calls_use_the_service_key(monkeypatch):
+    import httpx
+    from closer.config import get_settings
+    from closer.linkedin import UnipileClient
+    monkeypatch.setattr(get_settings(), "unipile_service_key", "svc_key")
+    seen = []
+
+    def fake_request(method, url, headers=None, **kw):
+        seen.append((url.rsplit("/v2", 1)[-1], headers["X-API-KEY"]))
+        return httpx.Response(200, json={"data": []}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "request", fake_request)
+    li = UnipileClient(dsn="https://api.unipile.com/v2", api_key="acct_key")
+    li.list_webhooks()
+    li.list_accounts()
+    assert seen[0] == ("/webhooks/endpoints", "svc_key")
+    assert seen[1][1] == "acct_key"

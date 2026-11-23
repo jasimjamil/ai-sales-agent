@@ -110,6 +110,7 @@ class UnipileClient:
         s = get_settings()
         raw = (dsn if dsn is not None else s.unipile_dsn).strip().rstrip("/")
         self.api_key = api_key if api_key is not None else s.unipile_api_key
+        self.service_key = s.unipile_service_key
         self.dry_run = s.dry_run
         if not raw:
             raw = DEFAULT_BASE if self.api_key else ""
@@ -124,10 +125,11 @@ class UnipileClient:
     def configured(self) -> bool:
         return bool(self.base and self.api_key)
 
-    def _request(self, method: str, path: str, **kwargs):
+    def _request(self, method: str, path: str, service: bool = False, **kwargs):
         if not self.configured:
             raise LinkedInError("Unipile is not configured (UNIPILE_DSN / UNIPILE_API_KEY)")
-        headers = {"X-API-KEY": self.api_key, "accept": "application/json"}
+        key = (self.service_key or self.api_key) if service else self.api_key
+        headers = {"X-API-KEY": key, "accept": "application/json"}
         try:
             r = httpx.request(method, self.base + path, headers=headers, timeout=60, **kwargs)
         except httpx.HTTPError as e:
@@ -309,12 +311,12 @@ class UnipileClient:
 
     def create_webhook(self, url: str, description: str = "DCL AI Closer") -> dict:
         """Register one endpoint for all the events we use. Returns Unipile's answer (includes its signing secret)."""
-        return self._request("POST", "/webhooks/endpoints/", json={
+        return self._request("POST", "/webhooks/endpoints/", service=True, json={
             "url": url, "trigger_events": WEBHOOK_EVENTS, "description": description,
         })
 
     def list_webhooks(self) -> list[dict]:
-        return _items(self._request("GET", "/webhooks/endpoints"))
+        return _items(self._request("GET", "/webhooks/endpoints", service=True))
 
 
 # ----- demo data for testing without Unipile -----------------------------------
