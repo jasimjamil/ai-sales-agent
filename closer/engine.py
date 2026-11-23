@@ -573,17 +573,31 @@ class Engine:
             lead = session.get(Lead, lead_id)
             if not lead or not lead.is_test:
                 return "not a test lead"
-            if lead.status != NEW:
+            # Invited without a note and not messaged yet: if they accepted, send the opener as a message now
+            # (works even before the Unipile webhook has told us about the acceptance).
+            accepted_check = lead.status == INVITED and lead.first_contact_at is None and lead.channel == "linkedin"
+            if lead.status != NEW and not accepted_check:
                 return f"already {lead.status}"
             client = lead.client
             crm = self.crm_factory(client)
-            with_note = not lead.is_connected and self.settings.invite_with_note
+            as_message = lead.is_connected or accepted_check
+            with_note = not as_message and self.settings.invite_with_note
             try:
-                text = self._checked(lead, "linkedin", "invite" if not lead.is_connected else "message",
+                text = self._checked(lead, "linkedin", "message" if as_message else "invite",
                                      lambda fb: self.brain.write_opener(client, lead, as_invite_note=with_note,
                                                                         feedback=fb))
-                if lead.is_connected:
-                    self._send_chat(client, lead, text)
+                if as_message:
+                    try:
+                        self._send_chat(client, lead, text)
+                    except (AccountDisconnected, RateLimited):
+                        raise
+                    except LinkedInError as e:
+                        if accepted_check:
+                            return ("not accepted yet - accept the connection request on LinkedIn, then run "
+                                    f"test-send again ({e})")
+                        raise
+                    if not lead.is_connected:
+                        lead.is_connected, lead.connected_at = True, utcnow()
                     self._record(session, lead, "out", "opener", text)
                     lead.first_contact_at = utcnow()
                     self._set_status(session, lead, CONTACTED, crm)
@@ -603,7 +617,7 @@ class Engine:
                 self._note_li_error(client, e)
                 return f"failed: {e}"
             safe(crm.add_note, lead, f"TEST - AI sent first message:\n{text}")
-            kind = "message" if lead.is_connected else "connection request with note"
+            kind = "message" if as_message else "connection request"
             return f"sent ({kind}): {text}"
 
     # ---------------------------------------------------------------- 3. replies

@@ -88,3 +88,36 @@ def test_invite_notes_respect_linkedins_200_characters():
     from closer import quality
     assert quality.check_message("x" * 201, kind="invite")
     assert quality.check_message("Hi Ali, " + "x" * 150, kind="invite", lead_name="Ali") == []
+
+
+def test_test_send_again_after_accepting_sends_the_opener(client_id):
+    from closer.linkedin import LinkedInError
+
+    class NoteRefusingLinkedIn(FakeLinkedIn):
+        accepted = False
+
+        def send_invite(self, account_id, provider_id, note="", force=False):
+            if note:
+                raise LinkedInError("maximum number of characters for the custom message")
+            return super().send_invite(account_id, provider_id, note, force)
+
+        def start_chat(self, account_id, provider_id, text, force=False):
+            if not self.accepted:
+                raise LinkedInError("Unipile -> 422: recipient is not a connection")
+            return super().start_chat(account_id, provider_id, text, force)
+
+    li = NoteRefusingLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id="ACoY", name="Max Test", status="new", is_test=True, score=10)
+        s.add(lead)
+        s.flush()
+        lead_id = lead.id
+    assert "without a note" in engine.contact_test_lead(lead_id)
+    assert engine.contact_test_lead(lead_id).startswith("not accepted yet")
+    li.accepted = True
+    assert engine.contact_test_lead(lead_id).startswith("sent (message)")
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        assert lead.status == "contacted" and lead.is_connected and lead.first_contact_at and lead.chat_id
+    assert engine.contact_test_lead(lead_id) == "already contacted"
