@@ -16,7 +16,6 @@ DRY_RUN=true  -> sends are only logged (reads still use Unipile if keys are set)
 no Unipile keys -> demo profiles are returned so you can test lead finding
 """
 
-import base64
 import hashlib
 import logging
 import re
@@ -132,7 +131,8 @@ class UnipileClient:
         key = (self.service_key or self.api_key) if service else self.api_key
         headers = {"X-API-KEY": key, "accept": "application/json"}
         try:
-            r = httpx.request(method, self.base + path, headers=headers, timeout=60, **kwargs)
+            kwargs.setdefault("timeout", 60)
+            r = httpx.request(method, self.base + path, headers=headers, **kwargs)
         except httpx.HTTPError as e:
             raise LinkedInError(f"Unipile connection error: {e}") from e
         if r.status_code == 429:
@@ -260,32 +260,49 @@ class UnipileClient:
             body["message"] = note[: get_settings().invite_note_max_chars]
         self._request("POST", f"/{account_id}/users/me/relation-requests", json=body)
 
-    @staticmethod
-    def _attachments(files) -> list[dict]:
-        """files = [(filename, bytes, mimetype)] -> Unipile JSON attachments (base64; LinkedIn max 20 MB total)."""
-        return [{"content": base64.b64encode(data).decode(), "content_type": mime, "filename": name}
-                for name, data, mime in files or []]
+    # Multipart field names tried for file uploads (JSON + base64 is refused above ~1-2 MB with 413).
+    MULTIPART_FILE_FIELDS = ("attachments", "attachments[]")
+
+    def _post_with_files(self, path: str, fields: dict, files) -> dict:
+        """POST a message with files as multipart/form-data: plain fields as form fields, each file as an
+        'attachments' part. If Unipile rejects that field name, try the array form once."""
+        last = None
+        for field in self.MULTIPART_FILE_FIELDS:
+            parts = [(field, (name, data, mime)) for name, data, mime in files]
+            try:
+                return self._request("POST", path, data=fields, files=parts, timeout=300)
+            except (AccountDisconnected, RateLimited):
+                raise
+            except LinkedInError as e:
+                last = e
+                text = str(e).lower()
+                if not any(code in text for code in ("-> 400", "-> 422")):
+                    raise  # not a format problem (e.g. 413 too large, 5xx) - don't retry
+                log.info("Unipile refused multipart field %r: %s", field, e)
+        raise last
 
     def start_chat(self, account_id: str, provider_id: str, text: str, force: bool = False, files=None) -> str:
         """Send the first chat message to a 1st-degree connection. Returns the chat id."""
         if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] new chat -> %s | %s | %d file(s)", provider_id, text, len(files or []))
             return f"dry-chat-{uuid.uuid4().hex[:8]}"
-        body = {"users_ids": provider_id, "text": text}
-        if files:
-            body["attachments"] = self._attachments(files)
         # LinkedIn uses inboxes: a new 1-to-1 chat must start from the Classic primary inbox
-        data = self._request("POST", f"/{account_id}/inboxes/CLASSIC_PRIMARY/chats/send", json=body)
+        path = f"/{account_id}/inboxes/CLASSIC_PRIMARY/chats/send"
+        if files:
+            data = self._post_with_files(path, {"users_ids": provider_id, "text": text}, files)
+        else:
+            data = self._request("POST", path, json={"users_ids": provider_id, "text": text})
         return (data or {}).get("chat_id", "")
 
     def send_message(self, account_id: str, chat_id: str, text: str, force: bool = False, files=None) -> None:
         if (self.dry_run and not force) or not self.configured:
             log.info("[DRY_RUN] message in chat %s | %s | %d file(s)", chat_id, text, len(files or []))
             return
-        body = {"text": text}
+        path = f"/{account_id}/chats/{chat_id}/messages/send"
         if files:
-            body["attachments"] = self._attachments(files)
-        self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json=body)
+            self._post_with_files(path, {"text": text}, files)
+        else:
+            self._request("POST", path, json={"text": text})
 
     def chat_messages(self, account_id: str, chat_id: str, limit: int = 20) -> list[dict]:
         """Latest messages of a chat, newest first: {id, text, sender_id, is_sender, is_event, timestamp}."""

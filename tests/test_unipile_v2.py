@@ -226,3 +226,35 @@ def test_webhook_calls_use_the_service_key(monkeypatch):
     li.list_accounts()
     assert seen[0] == ("/webhooks/endpoints", "svc_key")
     assert seen[1][1] == "acct_key"
+
+
+def test_files_are_sent_as_multipart_with_fallback_field(monkeypatch):
+    import httpx
+    from closer.linkedin import UnipileClient
+    calls = []
+
+    def fake_request(method, url, headers=None, **kw):
+        field = kw["files"][0][0]
+        calls.append((url.rsplit("/v2", 1)[-1], kw["data"], field, kw["files"][0][1][0]))
+        status = 400 if field == "attachments" else 200
+        return httpx.Response(status, json={"detail": "bad field"} if status == 400 else {"object": "MessageSent"},
+                              request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "request", fake_request)
+    li = UnipileClient(dsn="https://api.unipile.com/v2", api_key="k")
+    li.send_message("acc_1", "chat_1", "Here it is.", force=True, files=[("demo.mp4", b"x" * 10, "video/mp4")])
+    assert calls[0] == ("/acc_1/chats/chat_1/messages/send", {"text": "Here it is."}, "attachments", "demo.mp4")
+    assert calls[1][2] == "attachments[]"  # retried once with the array field name
+
+
+def test_too_large_is_not_retried(monkeypatch):
+    import httpx
+    import pytest
+    from closer.linkedin import LinkedInError, UnipileClient
+    calls = []
+    monkeypatch.setattr(httpx, "request", lambda m, u, headers=None, **kw: calls.append(1) or httpx.Response(
+        413, json={"detail": "too large"}, request=httpx.Request(m, u)))
+    with pytest.raises(LinkedInError):
+        UnipileClient(dsn="https://api.unipile.com/v2", api_key="k").send_message(
+            "acc_1", "c", "hi", force=True, files=[("a.mp4", b"x", "video/mp4")])
+    assert len(calls) == 1
