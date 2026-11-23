@@ -1455,6 +1455,7 @@ class Engine:
             if send:
                 alerts.send_email([client.email or self.settings.alert_email],
                                   f"AI Closer daily report - {day}", text)
+                alerts.send_whatsapp(text)
                 safe(dcl_note, client.dcl_contact_id, text)
             return text
 

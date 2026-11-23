@@ -160,3 +160,19 @@ def test_status_command_runs(client_id, capsys):
     out = capsys.readouterr().out
     assert "Sara Ahmed" in out and "LinkedIn:" in out and "Today:" in out
 
+
+
+def test_whatsapp_alert_via_callmebot(monkeypatch):
+    import httpx
+    from closer import alerts
+    from closer.config import get_settings
+    sent = []
+    monkeypatch.setattr(httpx, "get", lambda url, timeout=30, params=None: sent.append((url, params)) or
+                        httpx.Response(200, text="Message queued", request=httpx.Request("GET", url)))
+    assert alerts.send_whatsapp("hi") is False and sent == []  # not configured -> nothing sent
+    s = get_settings()
+    monkeypatch.setattr(s, "whatsapp_alert_phone", "+40712345678")
+    monkeypatch.setattr(s, "callmebot_api_key", "123456")
+    assert alerts.notify("yes-1", "YES from Maya", "close now", every_hours=0)
+    assert sent[0][0] == "https://api.callmebot.com/whatsapp.php"
+    assert sent[0][1] == {"phone": "+40712345678", "text": "*YES from Maya*\nclose now", "apikey": "123456"}

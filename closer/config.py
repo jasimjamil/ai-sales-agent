@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     # --- Email (weekly reports, connect links) via Resend ----------------
     resend_api_key: str = ""
     alert_email: str = ""            # DCL's email: problems (LinkedIn disconnected, job errors) are sent here
+    # WhatsApp alerts to DCL's owner (YES leads, daily report, problems) via CallMeBot (free, for your own number):
+    # phone with country code (e.g. +40712345678) and the API key CallMeBot sends you on WhatsApp.
+    whatsapp_alert_phone: str = ""
+    callmebot_api_key: str = ""
     report_from_email: str = "DCL AI Closer <reports@example.com>"
 
     # --- LinkedIn safety limits (per LinkedIn account, per day) ---------
