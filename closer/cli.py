@@ -26,6 +26,7 @@
     python -m closer.cli test-reset 7              # delete the AI's test messages and start again
     python -m closer.cli test-next 7               # script flow: send step A or D now (no 2-3 day wait)
     python -m closer.cli test-video 7              # send the demo video message to that test lead now
+    python -m closer.cli test-alert 7              # send the YES alert (email/WhatsApp) for that test lead
     python -m closer.cli daily-report 1 [--send]   # script flow: today's numbers
     python -m closer.cli update-client 1 examples/dcl_client.json   # apply a JSON file to an existing client
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
@@ -69,6 +70,8 @@ def main(argv=None):
     trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
     trp.add_argument("lead_id", type=int)
     trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
+    sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
+                   ).add_argument("lead_id", type=int)
     sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now"
                    ).add_argument("lead_id", type=int)
     sub.add_parser("test-next", help="script flow: send the next timed step (A or D) to a test lead now"
@@ -167,6 +170,10 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "test-alert":
+        result = Engine().send_test_alert(args.lead_id)
+        print(result)
+        return 0 if result.startswith("sent") else 1
     elif args.cmd == "test-video":
         result = Engine().send_test_video(args.lead_id)
         print(result)

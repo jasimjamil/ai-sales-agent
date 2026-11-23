@@ -917,13 +917,38 @@ class Engine:
         self._record(session, lead, "event", "yes", last)
         safe(crm.add_note, lead, f"YES - {lead.name} wants it. The AI stopped; close them personally.\n"
                                  f"Their message: {last}")
-        body = (f"{lead.name} said YES on LinkedIn - the AI stopped, please close them yourself now.\n\n"
+        self._yes_alert(client, lead, last, key=f"yes-{lead.id}-{lead.last_inbound_at}")
+        return "yes"
+
+    def _yes_alert(self, client: Client, lead: Lead, last: str, key: str, test: bool = False) -> bool:
+        body = ((("TEST ALERT - this is how a YES alert looks.\n\n") if test else "")
+                + f"{lead.name} said YES on LinkedIn - the AI stopped, please close them yourself now.\n\n"
                 f"Their message: {last}\nProfile: {lead.profile_url}\nHeadline: {lead.headline}\n\n"
                 f"Conversation:\n" + "\n".join(f"{'Them' if m.direction == 'in' else 'You'}: {m.text}"
                                                for m in lead.messages if m.direction in ("in", "out") and m.text))
-        alerts.notify(f"yes-{lead.id}-{lead.last_inbound_at}", f"YES from {lead.name} - close now", body,
-                      client_email=client.email, every_hours=0)
-        return "yes"
+        subject = f"{'TEST - ' if test else ''}YES from {lead.name} - close now"
+        return alerts.notify(key, subject, body, client_email=client.email, every_hours=0)
+
+    def send_test_alert(self, lead_id: int) -> str:
+        """Send the YES alert (email + WhatsApp) for a test lead now, without changing the conversation."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return "not a test lead"
+            client = lead.client
+            s = self.settings
+            self._yes_alert(client, lead, "Yes, I'm interested - can you hold a spot for me?",
+                            key=f"test-yes-{lead.id}-{utcnow().isoformat()}", test=True)
+            to = [e for e in {s.alert_email, client.email} if e]
+            channels = []
+            if s.resend_api_key and to:
+                channels.append(f"email to {', '.join(to)}")
+            if s.whatsapp_alert_phone and s.callmebot_api_key:
+                channels.append(f"WhatsApp to {s.whatsapp_alert_phone}")
+            if not channels:
+                return ("not sent: no alert channel set up. Add RESEND_API_KEY + ALERT_EMAIL (and set <id> email=...) "
+                        "or WHATSAPP_ALERT_PHONE + CALLMEBOT_API_KEY to .env")
+            return f"sent test YES alert for {lead.name}: {'; '.join(channels)} (check spam the first time)"
 
     def _script_followups(self, session, client: Client, crm, stats: dict, only_lead_id: int | None = None,
                           ignore_wait: bool = False):

@@ -250,3 +250,17 @@ def test_media_folder_is_served(script_client):
     from closer.api import app
     r = TestClient(app).get("/media/AI_Closer_Demo_v1.mp4")
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
+
+
+def test_test_alert_sends_a_yes_email(script_client, monkeypatch):
+    from closer.config import get_settings
+    emails = []
+    monkeypatch.setattr(alerts, "send_email", lambda to, subject, text: emails.append((to, subject, text)) or True)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    assert engine.send_test_alert(lead_id).startswith("not sent")  # no channel configured
+    monkeypatch.setattr(get_settings(), "resend_api_key", "re_test")
+    assert "email to owner@example.com" in engine.send_test_alert(lead_id)
+    assert any(e[1] == "TEST - YES from Muhammad J. - close now" and e[0] == ["owner@example.com"] for e in emails)
+    with session_scope() as s:
+        assert not s.get(Lead, lead_id).needs_human  # the conversation is untouched
