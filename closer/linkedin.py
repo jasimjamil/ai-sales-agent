@@ -275,6 +275,15 @@ class UnipileClient:
             return
         self._request("POST", f"/{account_id}/chats/{chat_id}/messages/send", json={"text": text})
 
+    def chat_messages(self, account_id: str, chat_id: str, limit: int = 20) -> list[dict]:
+        """Latest messages of a chat, newest first: {id, text, sender_id, is_sender, is_event, timestamp}."""
+        if not self.configured or not chat_id:
+            return []
+        data = self._request("GET", f"/{account_id}/chats/{chat_id}/messages", params={"limit": limit})
+        return [{"id": m.get("id", ""), "text": m.get("text") or "", "sender_id": m.get("sender_id", ""),
+                 "is_sender": bool(m.get("is_sender")), "is_event": bool(m.get("is_event")),
+                 "timestamp": m.get("timestamp", "")} for m in _items(data)]
+
     def chat_partner(self, account_id: str, chat_id: str) -> str:
         """The other person's user id in a 1-to-1 chat."""
         if not self.configured or not chat_id:

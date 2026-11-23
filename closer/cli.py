@@ -22,6 +22,7 @@
     python -m closer.cli unipile-webhook           # register the Unipile webhook (messages, accepts, status)
     python -m closer.cli add-test-lead 1 https://www.linkedin.com/in/a-friend   # live test with a friend
     python -m closer.cli test-send 7               # AI messages that test lead now (real, even in DRY_RUN)
+    python -m closer.cli test-reply 7              # watch that chat 15 min; the AI answers each reply
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
     python -m closer.cli set 1 unipile_account_id=abc123 ghl_location_id=xyz ghl_token=pit-...
 """
@@ -30,6 +31,7 @@ import argparse
 import json
 import logging
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
@@ -59,6 +61,9 @@ def main(argv=None):
     atl.add_argument("client_id", type=int)
     atl.add_argument("profile", help="LinkedIn profile URL or public name of someone you know")
     sub.add_parser("test-send").add_argument("lead_id", type=int)
+    trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
+    trp.add_argument("lead_id", type=int)
+    trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
     cr = sub.add_parser("client-report")
     cr.add_argument("client_id", type=int)
     cr.add_argument("--out", default="client-report.html")
@@ -145,6 +150,19 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "test-reply":
+        engine = Engine()
+        end = time.time() + args.minutes * 60
+        print(f"Watching the LinkedIn chat of test lead {args.lead_id} for {args.minutes} minutes "
+              "(reply on LinkedIn; Ctrl+C to stop)...", flush=True)
+        while True:
+            for line in engine.check_test_replies(args.lead_id, delay=True):
+                print(line, flush=True)
+                if line.startswith(("not a test lead", "no LinkedIn chat")):
+                    return 1
+            if time.time() >= end:
+                break
+            time.sleep(15)
     elif args.cmd == "unipile-webhook":
         st = get_settings()
         base = st.public_base_url.rstrip("/")

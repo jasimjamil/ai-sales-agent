@@ -121,3 +121,31 @@ def test_test_send_again_after_accepting_sends_the_opener(client_id):
         lead = s.get(Lead, lead_id)
         assert lead.status == "contacted" and lead.is_connected and lead.first_contact_at and lead.chat_id
     assert engine.contact_test_lead(lead_id) == "already contacted"
+
+
+def test_check_test_replies_answers_without_webhook(client_id):
+    class ChatLinkedIn(FakeLinkedIn):
+        inbox = []
+
+        def chat_messages(self, account_id, chat_id, limit=20):
+            return list(reversed(self.inbox))  # newest first, like Unipile
+
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        lead = Lead(client_id=client_id, provider_id="ACoZ", name="Max Test", status="new", is_test=True,
+                    score=10, is_connected=True)
+        s.add(lead)
+        s.flush()
+        lead_id = lead.id
+    assert engine.contact_test_lead(lead_id).startswith("sent (message)")
+    assert engine.check_test_replies(lead_id) == []  # nothing from them yet
+    li.inbox = [{"id": "m1", "text": "Sounds interesting, what does it cost?", "sender_id": "ACoZ",
+                 "is_sender": False, "is_event": False, "timestamp": ""}]
+    lines = engine.check_test_replies(lead_id)
+    assert lines[0] == "They wrote: Sounds interesting, what does it cost?"
+    assert lines[1].startswith("AI answered")
+    assert engine.check_test_replies(lead_id) == []  # already answered, not twice
+    with session_scope() as s:
+        kinds = [m.kind for m in s.get(Lead, lead_id).messages]
+        assert kinds.count("inbound") == 1 and kinds.count("reply") == 1

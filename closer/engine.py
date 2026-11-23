@@ -620,6 +620,42 @@ class Engine:
             kind = "message" if as_message else "connection request"
             return f"sent ({kind}): {text}"
 
+    def check_test_replies(self, lead_id: int, delay: bool = False) -> list[str]:
+        """Live test without the Unipile webhook: read the test lead's LinkedIn chat, save new replies and let
+        the AI answer the latest one now. Returns lines describing what happened (empty = nothing new)."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead or not lead.is_test:
+                return ["not a test lead"]
+            if not lead.chat_id:
+                return ["no LinkedIn chat yet - run test-send first"]
+            account_id, chat_id = lead.client.unipile_account_id, lead.chat_id
+        try:
+            messages = self.li.chat_messages(account_id, chat_id)
+        except LinkedInError as e:
+            return [f"could not read the chat: {e}"]
+        out, last = [], None
+        for m in reversed(messages):  # oldest first
+            if m["is_sender"] or m["is_event"] or not m["text"].strip():
+                continue
+            got_id, saved_id = self.handle_inbound(InboundMessage(
+                account_id=account_id, chat_id=chat_id, sender_provider_id=m["sender_id"], text=m["text"],
+                message_id=m["id"]))
+            if saved_id:
+                out.append(f"They wrote: {m['text']}")
+                last = (got_id, saved_id)
+        if last:
+            result = self.respond_to_lead(last[0], last[1], delay=delay)
+            with session_scope() as session:
+                reply = session.execute(select(Message.text).where(
+                    Message.lead_id == lead_id, Message.direction == "out", Message.kind == "reply")
+                    .order_by(Message.id.desc())).scalars().first()
+            if result.startswith("replied") and reply:
+                out.append(f"AI answered ({result.split(':', 1)[-1]}): {reply}")
+            else:
+                out.append(f"AI did not send an answer: {result} (see the notes on the contact in GHL)")
+        return out
+
     # ---------------------------------------------------------------- 3. replies
     def handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:
         """Save an incoming LinkedIn message. Returns (lead_id, message_id) if the AI should answer."""
@@ -627,7 +663,7 @@ class Engine:
             client = session.execute(
                 select(Client).where(Client.unipile_account_id == msg.account_id)
             ).scalar_one_or_none()
-            if not client or not client.active:
+            if not client:
                 return None, None
 
             lead = None
@@ -653,6 +689,8 @@ class Engine:
                     ).scalar_one_or_none()
             if lead is None:
                 # Not one of our leads (the client's normal inbox) - the AI stays out of it.
+                return None, None
+            if not client.active and not lead.is_test:  # test leads work before the client goes live
                 return None, None
 
             if msg.message_id and session.execute(
