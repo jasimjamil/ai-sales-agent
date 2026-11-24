@@ -61,8 +61,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - ✅ Channels: LinkedIn (Unipile), Instagram + Facebook Messenger + email (through GHL Conversations).
 - ✅ Database migrations (Alembic, `migrations/versions`); `init_db()` upgrades on every start.
 - No custom frontend: GHL is the UI (pipeline, notes, alerts, funnels for sales page/checkout/setup form).
-- ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create.
-  Not yet verified: contact tags, opportunity stage update, Conversations send (Instagram/email).
+- ✅ **GHL verified against a real account**: pipelines read, contact create, note, opportunity create,
+  contact tags, opportunity stage update (DCL's live pipeline: invited leads in "Contacted", YES in "Interested").
+  Not yet verified: Conversations send (Instagram/email).
 - ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;
   stages re-read automatically if the client edits the pipeline).
 - `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
@@ -73,7 +74,8 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
   `/users/me/relation-requests`, chats `/inboxes/CLASSIC_PRIMARY/chats/send` + `/chats/{id}/messages/send`, hosted auth `POST /auth/link`
   (redirect back to `/linkedin-connected?account_id=&state=<client.public_token>`), webhook endpoint with
   `message.new`, `relation.new`, `account.*` events (`closer.cli unipile-webhook` registers it).
-  Not yet verified against the live account: everything except `GET /accounts`.
+  Verified live: people/post search, comments/reactions, profiles, invitations, chat start + messages,
+  chat message list. Not yet verified live: webhooks (needs a Service Key), file attachments (multipart format).
 - ✅ **Deployed on Railway** (app + Postgres, 1 replica, auto-deploys on push to `main`), public URL
   `https://ai-sales-agent-production-ce351caf.up.railway.app` (`/health` OK, `DRY_RUN=true`). Planned custom
   domain: `go.dclgo.com`. The owner runs `closer.cli` from their Mac against Railway's `DATABASE_PUBLIC_URL`;
