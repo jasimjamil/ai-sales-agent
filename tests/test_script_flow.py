@@ -299,3 +299,31 @@ def test_send_now_refuses_in_dry_run_and_sends_when_live(script_client, monkeypa
     monkeypatch.setattr(Engine, "send_outreach", lambda self, cid, max_sends=None, pace=True: sent.append(max_sends) or 1)
     assert cli.main(["send-now", str(script_client), "--count", "25"]) == 0
     assert sent == [25] and "Done: 1" in capsys.readouterr().out
+
+
+def test_note_limit_is_remembered_until_next_month(script_client):
+    from closer.linkedin import LinkedInError
+
+    class NoNotes(FakeLinkedIn):
+        refused = 0
+
+        def send_invite(self, account_id, provider_id, note="", force=False):
+            if note:
+                NoNotes.refused += 1
+                raise LinkedInError('403: {"type":"provider/usage_limit_reached","detail":"You have reached the '
+                                    'limit for custom messages."}')
+            return super().send_invite(account_id, provider_id, note, force)
+
+    li = NoNotes()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    new_lead(script_client, provider_id="ACo1")
+    new_lead(script_client, provider_id="ACo2")
+    new_lead(script_client, provider_id="ACo3")
+    assert engine.send_outreach(script_client, pace=False) == 3
+    assert NoNotes.refused == 1  # only the first lead tried a note; the rest went without one
+    assert [x[2] for x in li.sent if x[0] == "invite"] == ["", "", ""]
+    with session_scope() as s:
+        c = s.get(Client, script_client)
+        assert not engine.notes_allowed(c)
+        c.search_state = {**c.search_state, "notes_blocked_until": "2000-01-01T00:00:00"}
+        assert engine.notes_allowed(c)  # a new month: notes are tried again

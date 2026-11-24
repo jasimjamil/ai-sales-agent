@@ -205,8 +205,28 @@ class Engine:
             if not note or not any(w in str(e).lower() for w in ("custom message", "character", "note")):
                 raise
             log.info("LinkedIn refused the invitation note for lead %s (%s) - sending without a note", lead.id, e)
+            if "limit" in str(e).lower():
+                self._block_notes_until_next_month(client)
             self.li.send_invite(client.unipile_account_id, lead.provider_id, "", force=force)
             return ""
+
+    @staticmethod
+    def _block_notes_until_next_month(client: Client):
+        """Free LinkedIn accounts get a few connection notes per month. Once LinkedIn says the limit is reached,
+        stop writing notes (no AI cost, no refused requests on the account) until the 1st of next month."""
+        now = utcnow()
+        first_next = (now.replace(day=1) + timedelta(days=32)).replace(day=1, hour=0, minute=0, second=0,
+                                                                         microsecond=0)
+        state = dict(client.search_state or {})
+        state["notes_blocked_until"] = first_next.isoformat()
+        client.search_state = state
+        flag_modified(client, "search_state")
+
+    def notes_allowed(self, client: Client) -> bool:
+        if not self.settings.invite_with_note:
+            return False
+        until = _parse_time((client.search_state or {}).get("notes_blocked_until"))
+        return until is None or utcnow() >= until
 
     def _checked(self, lead: Lead, channel: str, kind: str, write, force_link: bool = False) -> str:
         """Write with the AI, then check with quality.py. One rewrite with the problems explained.
@@ -595,7 +615,7 @@ class Engine:
                     continue
                 if not needs_invite and safety.remaining_cold_messages(session, client) <= 0:
                     continue
-                with_note = needs_invite and self.settings.invite_with_note
+                with_note = needs_invite and self.notes_allowed(client)
                 try:
                     text = ""
                     if script.is_script(client):
@@ -656,7 +676,7 @@ class Engine:
             client = lead.client
             crm = self.crm_factory(client)
             as_message = lead.is_connected or accepted_check
-            with_note = not as_message and self.settings.invite_with_note
+            with_note = not as_message and self.notes_allowed(client)
             scripted = script.is_script(client)
             try:
                 if scripted and accepted_check:
