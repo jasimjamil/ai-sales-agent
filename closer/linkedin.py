@@ -337,6 +337,18 @@ class UnipileClient:
                  "is_sender": bool(m.get("is_sender")), "is_event": bool(m.get("is_event")),
                  "timestamp": m.get("timestamp", "")} for m in _items(data)]
 
+    def recent_relations(self, account_id: str, limit: int = 100) -> list[dict]:
+        """The account's 1st-degree connections (one page, newest first on LinkedIn): {id, public_identifier}.
+        Used to notice accepted invitations without the webhook."""
+        if not self.configured:
+            return []
+        data = self._request("GET", f"/{account_id}/users/me/relations", params={"limit": limit})
+        out = []
+        for item in _items(data):
+            user = item.get("user") if isinstance(item.get("user"), dict) else item
+            out.append({"id": user.get("id", ""), "public_identifier": user.get("public_identifier", "")})
+        return out
+
     def delete_message(self, account_id: str, chat_id: str, message_id: str, force: bool = False) -> None:
         """Delete one of our own messages (LinkedIn only allows this for recent messages)."""
         if (self.dry_run and not force) or not self.configured:

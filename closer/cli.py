@@ -108,7 +108,7 @@ def main(argv=None):
     st.add_argument("client_id", type=int)
     st.add_argument("values", nargs="+", help="field=value pairs")
     r = sub.add_parser("run")
-    r.add_argument("job", choices=["find_leads", "send_outreach", "run_followups", "weekly_report"])
+    r.add_argument("job", choices=["find_leads", "send_outreach", "run_followups", "check_accepted", "weekly_report"])
     r.add_argument("client_id", type=int)
     args = p.parse_args(argv)
 
@@ -547,7 +547,29 @@ def _status() -> int:
             print(f"     Today:      invites {safety.sent_today(s, c, ('invite',))}/{safety.invite_cap(c)}, "
                   f"messages {safety.sent_today(s, c, safety.COLD_KINDS)}/{safety.message_cap(c)}"
                   f"{warm_txt}, replies in {count(Message, Message.client_id == c.id, Message.direction == 'in', Message.created_at >= day_start)}")
-            print(f"     Leads:      {count(Lead, Lead.client_id == c.id, Lead.status == NEW)} waiting, "
+            print(f"     This week:  invites {safety.invites_last_7_days(s, c)}/{get_settings().weekly_invite_cap}, "
+                  f"invitations waiting for acceptance: {count(Lead, Lead.client_id == c.id, Lead.status == 'invited')}")
+            waiting = count(Lead, Lead.client_id == c.id, Lead.status == NEW)
+            reasons = []
+            if get_settings().dry_run:
+                reasons.append("DRY_RUN=true - nothing real is sent to normal leads (Railway Variables: DRY_RUN=false)")
+            if not c.active:
+                reasons.append(f"client is inactive (python -m closer.cli activate {c.id})")
+            if not safety.in_working_hours(c):
+                reasons.append(f"outside working hours now ({safety.local_now(c).strftime('%a %H:%M')} {c.timezone}; "
+                               "new requests go out Mon-Fri 8:00-19:00)")
+            if safety.remaining_invites(s, c) <= 0:
+                reasons.append("today's/this week's invitation limit is reached")
+            if warm is not None and warm < get_settings().warmup_days:
+                reasons.append(f"warm-up: today's limit is {safety.invite_cap(c)} invites, rising to "
+                               f"{c.daily_invite_cap or get_settings().daily_invite_cap} by day "
+                               f"{get_settings().warmup_days} (Railway Variables: WARMUP_DAYS=0 for the full limit now)")
+            if waiting < safety.invite_cap(c):
+                reasons.append(f"only {waiting} new leads waiting (python -m closer.cli run find_leads {c.id})")
+            print(f"     Mode:       {'TEST (DRY_RUN)' if get_settings().dry_run else 'LIVE'}")
+            for r in reasons:
+                print(f"     Why fewer:  {r}")
+            print(f"     Leads:      {waiting} waiting, "
                   f"{count(Lead, Lead.client_id == c.id, Lead.status.in_((INTERESTED, LINK_SENT)))} hot, "
                   f"{count(Lead, Lead.client_id == c.id, Lead.needs_human.is_(True), Lead.status.notin_(CLOSED))} need a human, "
                   f"{count(Lead, Lead.client_id == c.id, Lead.status == 'won')} won")

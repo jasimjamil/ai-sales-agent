@@ -1,6 +1,7 @@
 """Scheduled jobs - the agent's daily routine.
 
     every 5 min   answer any queued replies (quiet hours, retries)
+    every 30 min  notice accepted connection requests (works without the webhook)
     every hour    send first messages / connection requests (spread through the day)
     every hour    follow-ups and check-ins
     every hour    build any Day-1 Buyer List that was ordered ($47 add-on)
@@ -74,6 +75,8 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     engine = engine or Engine()
     sched = BackgroundScheduler(timezone="UTC", job_defaults={"coalesce": True, "max_instances": 1})
     sched.add_job(engine.process_pending_replies, "interval", minutes=5, id="pending_replies")
+    # Accepted invitations, also without the Unipile webhook (one API call per client)
+    sched.add_job(_for_each_client, "cron", minute="3,33", args=[engine, "check_accepted"], id="check_accepted")
     sched.add_job(_for_each_client, "cron", minute=7, args=[engine, "send_outreach"],
                   kwargs={"max_sends": outreach_per_hour()}, id="outreach")
     sched.add_job(_for_each_client, "cron", minute=37, args=[engine, "run_followups"], id="followups")

@@ -264,3 +264,26 @@ def test_test_alert_sends_a_yes_email(script_client, monkeypatch):
     assert any(e[1] == "TEST - YES from Muhammad J. - close now" and e[0] == ["owner@example.com"] for e in emails)
     with session_scope() as s:
         assert not s.get(Lead, lead_id).needs_human  # the conversation is untouched
+
+
+def test_check_accepted_without_webhook_then_a_goes_out(script_client):
+    class RelLinkedIn(FakeLinkedIn):
+        def recent_relations(self, account_id, limit=100):
+            return [{"id": "someone-else", "public_identifier": "x"}, {"id": "ACoT", "public_identifier": "muh"}]
+
+    li = RelLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, status="invited")  # request sent without a note
+    assert engine.check_accepted(script_client) == 1
+    assert engine.check_accepted(script_client) == 0  # already known
+    assert "accepted" in tags()
+    assert engine.send_outreach(script_client, pace=False) == 1  # step A right after acceptance
+    assert li.sent[-1][2].startswith("Thanks for connecting, Muhammad.")
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "A"
+
+
+def test_status_explains_why_fewer_invites(script_client, capsys):
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert "Mode:       TEST (DRY_RUN)" in out and "DRY_RUN=true" in out and "This week:  invites 0/100" in out

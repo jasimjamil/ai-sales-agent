@@ -1251,6 +1251,34 @@ class Engine:
             self._script_accepted(session, client, lead, crm)
             return True
 
+    def check_accepted(self, client_id: int) -> int:
+        """Every 30 min: compare pending invitations with the account's newest connections, so accepted
+        requests are noticed even without the Unipile webhook (then the first DM / step A can go out)."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client or not client.active or not self.linkedin_ready(client):
+                return 0
+            pending = session.execute(select(Lead.provider_id, Lead.public_identifier).where(
+                Lead.client_id == client.id, Lead.status == INVITED, Lead.is_connected.is_(False),
+                Lead.channel == "linkedin")).all()
+            account_id = client.unipile_account_id
+        if not pending:
+            return 0
+        try:
+            relations = self.li.recent_relations(account_id)
+        except LinkedInError as e:
+            log.warning("Could not read connections for client %s: %s", client_id, e)
+            return 0
+        ids = {r["id"] for r in relations if r["id"]}
+        public = {r["public_identifier"].lower() for r in relations if r["public_identifier"]}
+        found = 0
+        for provider_id, public_id in pending:
+            if provider_id in ids or (public_id and public_id.lower() in public):
+                found += bool(self.handle_accepted(account_id, provider_id))
+        if found:
+            log.info("check_accepted client=%s: %s new connection(s)", client_id, found)
+        return found
+
     # ----------------------------------------------------------- 5. follow-ups
     def run_followups(self, client_id: int) -> dict:
         s = self.settings

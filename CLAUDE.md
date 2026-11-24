@@ -43,11 +43,12 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 101 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 103 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
-  weekly invite cap 100). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md); its demo video ships
+  weekly invite cap 100; accepted invitations are also detected every 30 min via `engine.check_accepted`
+  (List Relations), so the first DM goes out without the webhook). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md); its demo video ships
   with the code in `media/AI_Closer_Demo_v1.mp4` (`demo_video_url` may be a URL or a path relative to the repo).
   Test with `test-send`, `test-reply`, `test-next` (plays A/D without waiting), `test-video`, `test-alert` (YES alert email/WhatsApp), `daily-report`.
 - ✅ Client-facing proof: `client-report <id>` (HTML: real leads, why, score, sample messages, conversations) and
