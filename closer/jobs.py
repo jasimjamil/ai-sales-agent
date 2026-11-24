@@ -2,7 +2,8 @@
 
     every 5 min   answer any queued replies (quiet hours, retries)
     every 30 min  notice accepted connection requests (works without the webhook)
-    every hour    send first messages / connection requests (spread through the day)
+    every 15 min  send connection requests / first messages (spread through the day, or within
+                  OUTREACH_HOURS hours after work starts)
     every hour    follow-ups and check-ins
     every hour    build any Day-1 Buyer List that was ordered ($47 add-on)
     every day     find + score new leads
@@ -65,10 +66,25 @@ def pending_buyer_lists(engine: Engine):
                 engine.record_error(client_id, "build_buyer_list", e)
 
 
-def outreach_per_hour() -> int:
+def scheduled_outreach(engine: Engine):
+    """Every 15 minutes: each client sends its share. With OUTREACH_HOURS=N the day's quota (that client's own
+    invite + message caps) is reached within about N hours; otherwise it is spread over the working day."""
+    from . import safety
+    from .db import session_scope
+    from .models import Client
+
     s = get_settings()
-    hours = max(1, s.work_end_hour - s.work_start_hour)
-    return math.ceil((s.daily_invite_cap + s.daily_message_cap) / hours)
+    hours = s.outreach_hours if s.outreach_hours > 0 else max(1, s.work_end_hour - s.work_start_hour)
+    runs = hours * 4
+    for client_id in engine.active_client_ids():
+        with session_scope() as session:
+            c = session.get(Client, client_id)
+            per_run = math.ceil((safety.invite_cap(c) + safety.message_cap(c)) / runs) if c else 0
+        try:
+            engine.send_outreach(client_id, max_sends=per_run)
+        except Exception as e:  # noqa: BLE001
+            log.exception("send_outreach failed for client %s", client_id)
+            engine.record_error(client_id, "send_outreach", e)
 
 
 def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
@@ -77,8 +93,7 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     sched.add_job(engine.process_pending_replies, "interval", minutes=5, id="pending_replies")
     # Accepted invitations, also without the Unipile webhook (one API call per client)
     sched.add_job(_for_each_client, "cron", minute="3,33", args=[engine, "check_accepted"], id="check_accepted")
-    sched.add_job(_for_each_client, "cron", minute=7, args=[engine, "send_outreach"],
-                  kwargs={"max_sends": outreach_per_hour()}, id="outreach")
+    sched.add_job(scheduled_outreach, "cron", minute="7,22,37,52", args=[engine], id="outreach")
     sched.add_job(_for_each_client, "cron", minute=37, args=[engine, "run_followups"], id="followups")
     sched.add_job(daily_lead_finding, "cron", hour=5, minute=13, args=[engine], id="find_leads")
     # A client who just went live with a Buyer List order shouldn't wait until tomorrow morning

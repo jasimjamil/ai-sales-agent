@@ -21,7 +21,8 @@ Owner: DCL (agency). Each DCL customer ("client", e.g. a course creator) = one r
 - `closer/linkedin.py` — Unipile (LinkedIn). `closer/crm.py` — GHL API v2. All third-party endpoints live in
   these two files only.
 - `closer/api.py` — FastAPI: Unipile + GHL webhooks, `/go/<token>` tracking, `/connect/<token>`, admin API.
-- `closer/jobs.py` — APScheduler inside the web process (run ONE worker/replica).
+- `closer/jobs.py` — APScheduler inside the web process (run ONE worker/replica). Outreach runs every 15 min;
+  `OUTREACH_HOURS=N` sends the day's quota within ~N hours after work starts (caps unchanged).
 - `closer/cli.py` — DCL's admin commands. `scripts/demo.py` — full flow in test mode.
 
 ## Commands
@@ -43,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 103 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 104 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,

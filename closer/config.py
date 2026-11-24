@@ -67,6 +67,10 @@ class Settings(BaseSettings):
     # --- LinkedIn safety limits (per LinkedIn account, per day) ---------
     daily_invite_cap: int = 20
     weekly_invite_cap: int = 100     # LinkedIn watches weekly invitations too (rolling 7 days)
+    # 0 = spread the day's requests/messages over the whole working day (safest).
+    # N = send the day's quota within about N hours after work starts (outreach runs every 15 min).
+    # The daily/weekly caps and the random 45-180 s pauses between sends stay the same.
+    outreach_hours: int = 0
     daily_message_cap: int = 50      # cold messages: openers + follow-ups
     daily_reply_cap: int = 150       # replies to people who wrote back
     # Warm-up: a newly connected LinkedIn account starts low and reaches the full caps after WARMUP_DAYS

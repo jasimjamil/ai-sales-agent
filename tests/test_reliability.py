@@ -176,3 +176,28 @@ def test_whatsapp_alert_via_callmebot(monkeypatch):
     assert alerts.notify("yes-1", "YES from Maya", "close now", every_hours=0)
     assert sent[0][0] == "https://api.callmebot.com/whatsapp.php"
     assert sent[0][1] == {"phone": "+40712345678", "text": "*YES from Maya*\nclose now", "apikey": "123456"}
+
+
+def test_outreach_hours_sends_the_daily_quota_faster(client_id, monkeypatch):
+    from closer import jobs
+    from closer.config import get_settings
+    from closer.db import session_scope
+    from closer.models import Client
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        c.daily_invite_cap, c.daily_message_cap = 25, 50
+    calls = []
+
+    class E:
+        def active_client_ids(self):
+            return [client_id]
+
+        def send_outreach(self, cid, max_sends=None):
+            calls.append(max_sends)
+
+    monkeypatch.setattr(get_settings(), "outreach_hours", 2)
+    jobs.scheduled_outreach(E())
+    assert calls == [10]  # (25 + 50) / (2 h * 4 runs) -> the 25 invites go out within about 2 hours
+    monkeypatch.setattr(get_settings(), "outreach_hours", 0)
+    jobs.scheduled_outreach(E())
+    assert calls[-1] == 2  # spread over the 11-hour working day
