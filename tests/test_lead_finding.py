@@ -149,3 +149,15 @@ def test_fill_leads_searches_in_rounds_until_enough_are_waiting(client_id):
     assert waiting == r["waiting"] and (waiting >= 8 or r.get("stopped"))
     again = engine.fill_leads(client_id, target=waiting)
     assert again["rounds"] == 0  # already enough
+
+
+def test_fill_leads_stops_after_a_rate_limit(client_id):
+    from closer.linkedin import RateLimited
+
+    class LimitedLinkedIn(FakeLinkedIn):
+        def post_comments(self, account_id, social_id, label, limit=50):
+            raise RateLimited("429 Too Many Requests")
+
+    engine = Engine(linkedin=LimitedLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    r = engine.fill_leads(client_id, target=100, max_rounds=5)
+    assert r["rounds"] == 1 and "rate limit" in r["stopped"]

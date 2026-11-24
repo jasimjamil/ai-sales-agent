@@ -350,6 +350,7 @@ class Engine:
             cursors[key] = next_cursor  # None = reached the end -> starts again from page 1 next time
             for p in people:
                 add(p)
+        self._collect_rate_limited = limited["hit"]
         return found
 
     def find_leads(self, client_id: int, ignore_backlog: bool = False, score_cap: int | None = None,
@@ -375,7 +376,10 @@ class Engine:
                 return stats
 
             state = copy.deepcopy(client.search_state or {})
+            self._collect_rate_limited = False
             candidates = self._collect_candidates(client, state)
+            if self._collect_rate_limited:
+                stats["rate_limited"] = True  # LinkedIn said "slow down": score what we have, search no more today
             client.search_state = state
             flag_modified(client, "search_state")
             stats["found"] = len(candidates)
