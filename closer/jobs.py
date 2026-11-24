@@ -49,7 +49,7 @@ def daily_lead_finding(engine: Engine):
             if _pending_buyer_list(client_id):
                 engine.build_buyer_list(client_id)
             else:
-                engine.find_leads(client_id)
+                engine.fill_leads(client_id, max_rounds=4)  # enough new leads for today's invitations
         except Exception as e:  # noqa: BLE001
             log.exception("Lead finding failed for client %s", client_id)
             engine.record_error(client_id, "find_leads", e)

@@ -450,6 +450,37 @@ class Engine:
         log.info("find_leads client=%s %s", client_id, stats)
         return stats
 
+    def fill_leads(self, client_id: int, target: int | None = None, max_rounds: int = 6) -> dict:
+        """Search in rounds (next page of every search each round) until `target` good leads are waiting
+        (default: today's invitation limit), or the sources run dry."""
+        total = {"rounds": 0, "found": 0, "scored": 0, "qualified": 0}
+        for _ in range(max_rounds):
+            with session_scope() as session:
+                client = session.get(Client, client_id)
+                if not client or not client.active:
+                    break
+                goal = target or safety.invite_cap(client)
+                waiting = session.execute(select(func.count(Lead.id)).where(
+                    Lead.client_id == client_id, Lead.status == NEW, Lead.paused.is_(False))).scalar_one()
+            total["waiting"] = waiting
+            if waiting >= goal:
+                break
+            r = self.find_leads(client_id, ignore_backlog=True, score_cap=150)
+            total["rounds"] += 1
+            for k in ("found", "scored", "qualified"):
+                total[k] += r.get(k, 0)
+            if r.get("rate_limited") or r.get("skipped") or r.get("new", 0) == 0:
+                total["stopped"] = r.get("skipped") or ("LinkedIn rate limit - try again later" if r.get("rate_limited")
+                                                        else "no new people in the searches right now")
+                break
+        with session_scope() as session:
+            total["waiting"] = session.execute(select(func.count(Lead.id)).where(
+                Lead.client_id == client_id, Lead.status == NEW, Lead.paused.is_(False))).scalar_one()
+        if total["rounds"] == max_rounds and "stopped" not in total:
+            total["stopped"] = f"searched {max_rounds} rounds (run again, or the daily search adds more)"
+        log.info("fill_leads client=%s %s", client_id, total)
+        return total
+
     def build_buyer_list(self, client_id: int, size: int | None = None) -> dict:
         """The $47 Day-1 Buyer List: collect ~300 qualified leads (mostly people who just commented on
         posts about the topic or by the creators the client named) before the Closer goes live."""

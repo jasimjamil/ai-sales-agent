@@ -136,3 +136,16 @@ def test_profile_reads_are_paced_and_stop_on_rate_limit():
     assert li.calls == 2 and stats["rate_limited"] is True  # stopped right after the first 429
     assert pauses and all(2 <= p <= 5 for p in pauses)  # a few seconds between profile reads
     assert stats["scored"] > 0  # leads are still scored and saved without the extra detail
+
+
+def test_fill_leads_searches_in_rounds_until_enough_are_waiting(client_id):
+    from closer.models import Lead, NEW
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    r = engine.fill_leads(client_id, target=8, max_rounds=5)
+    assert r["rounds"] >= 2  # one round was not enough, it kept going
+    with session_scope() as s:
+        waiting = s.query(Lead).filter(Lead.client_id == client_id, Lead.status == NEW).count()
+    assert waiting == r["waiting"] and (waiting >= 8 or r.get("stopped"))
+    again = engine.fill_leads(client_id, target=waiting)
+    assert again["rounds"] == 0  # already enough

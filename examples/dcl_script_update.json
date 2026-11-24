@@ -4,7 +4,7 @@
   "daily_invite_cap": 25,
   "daily_message_cap": 50,
   "ideal_buyer": "Course creators, coaches and consultants who sell to professionals (managers, founders, teams, career changers), e.g. AI courses or cohorts on Maven, leadership coaches, executive and career coaches. Their offer costs $300 or more, or shows no price (waitlist, apply, book a call = OK). Skip (score 1-3): fitness, ASMR, hobby, beauty, lifestyle; AI automation builders and agencies; very big names (famous creators with huge audiences); students and job seekers.",
-  "search_keywords": "AI course for professionals, cohort course on Maven, leadership coach, executive coach, career change coach, AI training for managers, online course creator for professionals, consultant for founders",
+  "search_keywords": "course creator, cohort based course, Maven instructor, online course, coaching program, leadership coach, executive coach, career coach, business coach, corporate trainer, L&D consultant, AI trainer",
   "exclude_keywords": "fitness, personal trainer, ASMR, hobby, beauty, makeup, skincare, AI automation, automation agency, AI agency, lead generation agency, appointment setter, n8n, Make.com, Zapier expert, software engineer, developer",
   "extra_rules": "Follow the fixed script. Never send links (no payment links). Never promise anything that is not written in the script. Never claim results or testimonials. If they say yes, want a spot or ask about the price, the founder closes them personally.",
   "demo_video_url": "media/AI_Closer_Demo_v1.mp4"
