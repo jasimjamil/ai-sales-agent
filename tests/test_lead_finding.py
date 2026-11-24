@@ -161,3 +161,38 @@ def test_fill_leads_stops_after_a_rate_limit(client_id):
     engine = Engine(linkedin=LimitedLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
     r = engine.fill_leads(client_id, target=100, max_rounds=5)
     assert r["rounds"] == 1 and "rate limit" in r["stopped"]
+
+
+def test_sellers_mode_searches_profiles_first_and_skips_likers(client_id):
+    with session_scope() as s:
+        s.get(Client, client_id).lead_mode = "sellers"
+    calls = []
+
+    class Recording(FakeLinkedIn):
+        def search_people(self, *a, **k):
+            calls.append("people")
+            return super().search_people(*a, **k)
+
+        def search_posts(self, *a, **k):
+            calls.append("posts")
+            return super().search_posts(*a, **k)
+
+        def post_comments(self, *a, **k):
+            calls.append("comments")
+            return super().post_comments(*a, **k)
+
+        def post_reactions(self, *a, **k):
+            calls.append("reactions")
+            return super().post_reactions(*a, **k)
+
+    engine = Engine(linkedin=Recording(), crm_factory=FakeCRM, sleep=lambda _: None)
+    stats = engine.find_leads(client_id)
+    assert calls[0] == "people" and "posts" in calls
+    assert "comments" not in calls and "reactions" not in calls
+    assert stats["found"] > 0
+
+
+def test_sellers_mode_scores_active_offers_not_engagement():
+    from closer import prompts
+    assert "NOT a reason for a low score" in prompts.INTENT_SELLERS
+    assert "{intent_rule}" in prompts.SCORE_TASK

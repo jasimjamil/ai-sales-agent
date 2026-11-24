@@ -127,7 +127,9 @@ class ClaudeBrain:
             f"Found via: {p.get('source','')}\nSignal: {p.get('signal','') or 'none'}\n</profile>"
             for p in profiles
         )
-        out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text), ScoreBatch, effort="low", max_tokens=8000)
+        rule = prompts.INTENT_SELLERS if (client.lead_mode or "") == "sellers" else prompts.INTENT_ENGAGED
+        out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text, intent_rule=rule), ScoreBatch,
+                                    effort="low", max_tokens=8000)
         return {s.profile_id: s for s in out.scores}
 
     def write_opener(self, client: Client, lead: Lead, as_invite_note: bool, feedback: str = "") -> str:

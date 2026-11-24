@@ -60,13 +60,22 @@ def system_prompt(client: Client) -> str:
     return BASE_RULES + "\n" + client_profile(client)
 
 
+INTENT_ENGAGED = ("how much they are showing interest in the topic RIGHT NOW. Use the \"signal\": wrote a post or "
+                  "comment asking for help / saying they want to learn this = 8-10; liked a related post = 5-6; only "
+                  "matched a search = 3-4; no signal = 2.")
+INTENT_SELLERS = ("how actively they are selling right now - these buyers are sellers themselves (e.g. course "
+                  "creators, coaches). A current program, cohort, course, waitlist, 'apply' or 'book a call' offer "
+                  "visible in their headline, about or post = 8-10; clearly runs such a business but no current offer "
+                  "visible = 6-7; only loosely related = 3-4. Being found by a profile search is normal here and is "
+                  "NOT a reason for a low score. Selling a course, coaching or consulting to professionals is what makes "
+                  "them a good fit here - 'vendors pitching services' below means unrelated sellers (agencies, "
+                  "software, lead generation).")
+
 SCORE_TASK = """Score each LinkedIn person below as a potential buyer of the client's offer.
 
 For each person give:
 - fit (1-10): how well they match the ideal buyer (role, seniority, industry, can afford it, would benefit).
-- intent (1-10): how much they are showing interest in the topic RIGHT NOW. Use the "signal": wrote a post or
-  comment asking for help / saying they want to learn this = 8-10; liked a related post = 5-6; only matched a
-  search = 3-4; no signal = 2.
+- intent (1-10): {intent_rule}
 - score (1-10): overall chance they buy, weighted roughly 60% fit and 40% intent. Be strict: most people should
   score below 7. Score 1-3 for: competitors (sell the same thing), recruiters, job seekers, students without
   budget, vendors pitching services, empty or fake profiles.

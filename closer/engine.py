@@ -291,65 +291,80 @@ class Engine:
                 self._note_li_error(client, e)
                 log.warning("Reading post %s failed: %s", social_id, e)
 
-        # A) Recent posts about the topic: authors + commenters + likers (people interested RIGHT NOW)
-        if s.use_post_search:
-            for kw in keywords:
+        sellers = (client.lead_mode or "") == "sellers"
+
+        def from_posts():
+            # A) Recent posts about the topic: authors + commenters + likers (people interested RIGHT NOW)
+            if s.use_post_search:
+                for kw in keywords:
+                    if stopped():
+                        break
+                    try:
+                        posts = self.li.search_posts(acc, kw, limit=s.posts_per_keyword)
+                    except LinkedInError as e:
+                        limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
+                        self._note_li_error(client, e)
+                        log.warning("Post search '%s' failed: %s", kw, e)
+                        continue
+                    for post in posts:
+                        if post["social_id"] in used_posts:
+                            continue
+                        add(post.get("author"))
+                        if sellers:
+                            used_posts.add(post["social_id"])  # sellers: the author is the lead, not the likers
+                        else:
+                            mine_post(post["social_id"], f"engaged with a post about '{kw}'")
+
+            if sellers:
+                state["used_posts"] = sorted(used_posts)[-2000:]
+                return
+            # B) Specific posts the client gave us (e.g. a competitor's or influencer's popular post)
+            for url in _split(client.topic_post_urls):
+                try:
+                    sid = self.li.resolve_post_id(acc, url)
+                except LinkedInError as e:
+                    self._note_li_error(client, e)
+                    log.warning("Post %s could not be read: %s", url, e)
+                    sid = None
+                if sid and sid not in used_posts:
+                    mine_post(sid, "engaged with a post the client picked")
+            # C) Posts of creators the client's buyers follow (setup form: "creators your buyers follow")
+            for creator in _split(client.creators.replace("\n", ",")):
+                try:
+                    posts = self.li.creator_posts(acc, creator, limit=s.creator_posts_per_day)
+                except LinkedInError as e:
+                    self._note_li_error(client, e)
+                    log.warning("Creator %s failed: %s", creator, e)
+                    continue
+                for post in posts:
+                    if post["social_id"] not in used_posts:
+                        mine_post(post["social_id"], f"engaged with a post by {post.get('creator') or creator}")
+            state["used_posts"] = sorted(used_posts)[-2000:]
+
+        def from_searches():
+            # D) Saved LinkedIn / Sales Navigator searches (precise filters), next page each day
+            cursors = state.setdefault("cursors", {})
+            searches = [("url:" + u[:300], dict(search_url=u)) for u in _split(client.search_urls, sep="\n")]
+            # E) Keyword people searches, next page each day
+            searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
+            for key, kwargs in searches:
                 if stopped():
                     break
                 try:
-                    posts = self.li.search_posts(acc, kw, limit=s.posts_per_keyword)
+                    people, next_cursor = self.li.search_people(acc, limit=s.search_page_size, cursor=cursors.get(key), **kwargs)
                 except LinkedInError as e:
                     limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
                     self._note_li_error(client, e)
-                    log.warning("Post search '%s' failed: %s", kw, e)
+                    log.warning("Search %s failed: %s", key, e)
                     continue
-                for post in posts:
-                    if post["social_id"] in used_posts:
-                        continue
-                    add(post.get("author"))
-                    mine_post(post["social_id"], f"engaged with a post about '{kw}'")
+                cursors[key] = next_cursor  # None = reached the end -> starts again from page 1 next time
+                for p in people:
+                    add(p)
 
-        # B) Specific posts the client gave us (e.g. a competitor's or influencer's popular post)
-        for url in _split(client.topic_post_urls):
-            try:
-                sid = self.li.resolve_post_id(acc, url)
-            except LinkedInError as e:
-                self._note_li_error(client, e)
-                log.warning("Post %s could not be read: %s", url, e)
-                sid = None
-            if sid and sid not in used_posts:
-                mine_post(sid, "engaged with a post the client picked")
-        # C) Posts of creators the client's buyers follow (setup form: "creators your buyers follow")
-        for creator in _split(client.creators.replace("\n", ",")):
-            try:
-                posts = self.li.creator_posts(acc, creator, limit=s.creator_posts_per_day)
-            except LinkedInError as e:
-                self._note_li_error(client, e)
-                log.warning("Creator %s failed: %s", creator, e)
-                continue
-            for post in posts:
-                if post["social_id"] not in used_posts:
-                    mine_post(post["social_id"], f"engaged with a post by {post.get('creator') or creator}")
-        state["used_posts"] = sorted(used_posts)[-2000:]
-
-        # D) Saved LinkedIn / Sales Navigator searches (precise filters), next page each day
-        cursors = state.setdefault("cursors", {})
-        searches = [("url:" + u[:300], dict(search_url=u)) for u in _split(client.search_urls, sep="\n")]
-        # E) Keyword people searches, next page each day
-        searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
-        for key, kwargs in searches:
-            if stopped():
-                break
-            try:
-                people, next_cursor = self.li.search_people(acc, limit=s.search_page_size, cursor=cursors.get(key), **kwargs)
-            except LinkedInError as e:
-                limited["hit"] = limited["hit"] or isinstance(e, RateLimited)
-                self._note_li_error(client, e)
-                log.warning("Search %s failed: %s", key, e)
-                continue
-            cursors[key] = next_cursor  # None = reached the end -> starts again from page 1 next time
-            for p in people:
-                add(p)
+        # Engaged buyers: post engagement first (strongest signal). Sellers: their own profiles first.
+        for source in ((from_searches, from_posts) if sellers else (from_posts, from_searches)):
+            if not stopped():
+                source()
         self._collect_rate_limited = limited["hit"]
         return found
 

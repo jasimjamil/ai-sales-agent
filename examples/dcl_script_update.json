@@ -7,5 +7,6 @@
   "search_keywords": "course creator, cohort based course, Maven instructor, online course, coaching program, leadership coach, executive coach, career coach, business coach, corporate trainer, L&D consultant, AI trainer",
   "exclude_keywords": "fitness, personal trainer, ASMR, hobby, beauty, makeup, skincare, AI automation, automation agency, AI agency, lead generation agency, appointment setter, n8n, Make.com, Zapier expert, software engineer, developer",
   "extra_rules": "Follow the fixed script. Never send links (no payment links). Never promise anything that is not written in the script. Never claim results or testimonials. If they say yes, want a spot or ask about the price, the founder closes them personally.",
-  "demo_video_url": "media/AI_Closer_Demo_v1.mp4"
+  "demo_video_url": "media/AI_Closer_Demo_v1.mp4",
+  "lead_mode": "sellers"
 }

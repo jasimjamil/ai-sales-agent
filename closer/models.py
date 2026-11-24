@@ -109,6 +109,10 @@ class Client(Base):
     # Conversation flow: "sales" = the AI sells freely up to the checkout link; "script" = the client's fixed
     # message script (closer/script.py: note -> A -> B -> C video -> D, YES/NO hand-over, no payment links)
     flow: Mapped[str] = mapped_column(String(16), default="sales", server_default="sales")
+    # Lead finding: "engaged" = buyers who engage with posts about the topic (commenters/likers - the default);
+    # "sellers" = the buyers sell something themselves (e.g. course creators): profile searches first, post
+    # AUTHORS only (no likers), and interest is scored from their active offer, not from engagement.
+    lead_mode: Mapped[str] = mapped_column(String(16), default="engaged", server_default="engaged")
     script: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)           # per-step templates; {} = default script
     demo_video_url: Mapped[str] = mapped_column(Text, default="", server_default="")  # video sent at step C
 

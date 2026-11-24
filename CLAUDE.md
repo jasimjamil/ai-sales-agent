@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 107 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 109 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
@@ -67,6 +67,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;
   stages re-read automatically if the client edits the pipeline).
 - `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
+- Lead modes (`Client.lead_mode`): `engaged` (default: commenters/likers of topic posts = buyers showing interest)
+  and `sellers` (the buyers sell themselves, e.g. course creators: profile searches first, post authors only, interest
+  scored from their active offer). DCL uses `sellers`.
 - ✅ **Unipile API v2** (`closer/linkedin.py`), ported from the official v2 docs in `docs/unipile/`
   (`scripts/fetch_unipile_docs.sh` refreshes them; read the `reference_*.md` OpenAPI pages before changing calls).
   All LinkedIn routes are `/v2/{account_id}/...`; people search `/linkedin/search/people` (cursor pagination),
