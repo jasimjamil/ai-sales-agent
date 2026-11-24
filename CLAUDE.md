@@ -35,7 +35,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
                                          # buyer-list, guarantee, preview, status, add-test-lead,
                                          # test-send, test-reply, test-next, test-reset, daily-report,
-                                         # update-client, client-report, unipile-webhook, rotate-db-password
+                                         # update-client, send-now, client-report, unipile-webhook, rotate-db-password
 ```
 
 ## Safety switches (.env)
@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 104 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 105 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,

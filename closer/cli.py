@@ -27,6 +27,7 @@
     python -m closer.cli test-next 7               # script flow: send step A or D now (no 2-3 day wait)
     python -m closer.cli test-video 7              # send the demo video message to that test lead now
     python -m closer.cli test-alert 7              # send the YES alert (email/WhatsApp) for that test lead
+    python -m closer.cli send-now 1 [--count 25]   # real outreach now from the Mac (DRY_RUN must be false)
     python -m closer.cli daily-report 1 [--send]   # script flow: today's numbers
     python -m closer.cli update-client 1 examples/dcl_client.json   # apply a JSON file to an existing client
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
@@ -40,7 +41,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .config import get_settings
 from .crm import CRMError, GHLClient
@@ -70,6 +71,9 @@ def main(argv=None):
     trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
     trp.add_argument("lead_id", type=int)
     trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
+    sn = sub.add_parser("send-now", help="send connection requests / first DMs for a client now (real sends)")
+    sn.add_argument("client_id", type=int)
+    sn.add_argument("--count", type=int, default=25, help="max requests + DMs in this run (caps still apply)")
     sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
                    ).add_argument("lead_id", type=int)
     sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now"
@@ -170,6 +174,8 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "send-now":
+        return _send_now(args.client_id, args.count)
     elif args.cmd == "test-alert":
         result = Engine().send_test_alert(args.lead_id)
         print(result)
@@ -506,6 +512,39 @@ def _add_test_lead(client_id: int, profile: str) -> int:
         print(f"Test lead #{lead.id}: {lead.name} - {lead.headline}")
         print(f"  {'already connected (the AI will send a message)' if lead.is_connected else 'not connected (the AI will send a connection request with a note)'}")
         print(f"\nWhen ready:  python -m closer.cli test-send {lead.id}")
+    return 0
+
+
+def _send_now(client_id: int, count: int) -> int:
+    """Start today's outreach now from the Mac (same rules as the server: caps, working hours, pauses)."""
+    from . import safety
+
+    st = get_settings()
+    if st.dry_run:
+        print("DRY_RUN=true in your .env - nothing real would be sent (and leads would be marked as invited).\n"
+              "Set DRY_RUN=false in .env (and in Railway Variables), then run this again.")
+        return 1
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        if not c:
+            print("Client not found")
+            return 1
+        if not c.active:
+            print(f"{c.name} is inactive - run: python -m closer.cli activate {c.id}")
+            return 1
+        if not safety.in_working_hours(c):
+            print(f"Outside working hours for {c.name} ({safety.local_now(c).strftime('%a %H:%M')} {c.timezone}). "
+                  "New requests only go out Mon-Fri 8:00-19:00 - try again then.")
+            return 1
+        left = safety.remaining_invites(s, c)
+        waiting = s.execute(select(func.count(Lead.id)).where(Lead.client_id == c.id, Lead.status == "new")
+                            ).scalar_one()
+        print(f"{c.name}: up to {min(count, left + safety.remaining_cold_messages(s, c))} sends now "
+              f"({left} invitations left today, {waiting} new leads waiting).")
+        print("Random 45-180 s pause between sends, so 25 take about an hour - keep this window open.\n")
+    sent = Engine().send_outreach(client_id, max_sends=count)
+    print(f"\nDone: {sent} connection request(s) / DM(s) sent. Check GHL (tag 'invited') and LinkedIn > My Network > "
+          "Manage invitations > Sent.")
     return 0
 
 

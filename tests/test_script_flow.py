@@ -287,3 +287,15 @@ def test_status_explains_why_fewer_invites(script_client, capsys):
     assert cli.main(["status"]) == 0
     out = capsys.readouterr().out
     assert "Mode:       TEST (DRY_RUN)" in out and "DRY_RUN=true" in out and "This week:  invites 0/100" in out
+
+
+def test_send_now_refuses_in_dry_run_and_sends_when_live(script_client, monkeypatch, capsys):
+    from closer.config import get_settings
+    assert cli.main(["send-now", str(script_client)]) == 1
+    assert "DRY_RUN=true" in capsys.readouterr().out
+    new_lead(script_client)
+    monkeypatch.setattr(get_settings(), "dry_run", False)
+    sent = []
+    monkeypatch.setattr(Engine, "send_outreach", lambda self, cid, max_sends=None, pace=True: sent.append(max_sends) or 1)
+    assert cli.main(["send-now", str(script_client), "--count", "25"]) == 0
+    assert sent == [25] and "Done: 1" in capsys.readouterr().out
