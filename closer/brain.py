@@ -128,7 +128,12 @@ class ClaudeBrain:
             for p in profiles
         )
         rule = prompts.INTENT_SELLERS if (client.lead_mode or "") == "sellers" else prompts.INTENT_ENGAGED
-        out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text, intent_rule=rule), ScoreBatch,
+        places = (client.target_locations or "").strip()
+        location_rule = (f"\n- location: the client only wants people based in: {places}. If a person's location is "
+                         "clearly somewhere else, give score 1-2 and say so in the reason. If the location is "
+                         "missing, judge from the rest of the profile." if places else "")
+        out: ScoreBatch = self._ask(client, prompts.SCORE_TASK.format(profiles=text, intent_rule=rule,
+                                                                      location_rule=location_rule), ScoreBatch,
                                     effort="low", max_tokens=8000)
         return {s.profile_id: s for s in out.scores}
 

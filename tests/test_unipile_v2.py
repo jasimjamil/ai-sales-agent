@@ -264,3 +264,24 @@ def test_too_large_is_not_retried(monkeypatch):
         UnipileClient(dsn="https://api.unipile.com/v2", api_key="k").send_message(
             "acc_1", "c", "hi", force=True, files=[("a.mp4", b"x", "video/mp4")])
     assert len(calls) == 1
+
+
+def test_people_search_can_filter_by_location(monkeypatch):
+    import httpx
+    from closer.linkedin import UnipileClient
+    calls = []
+
+    def fake_request(method, url, headers=None, **kw):
+        calls.append((method, url.rsplit("/v2", 1)[-1], kw.get("params"), kw.get("json")))
+        if "parameters" in url:
+            return httpx.Response(200, json={"data": [{"id": "999", "name": "United Kingdom of Something"},
+                                                      {"id": "101165590", "name": "United Kingdom"}]},
+                                  request=httpx.Request(method, url))
+        return httpx.Response(200, json={"data": []}, request=httpx.Request(method, url))
+
+    monkeypatch.setattr(httpx, "request", fake_request)
+    li = UnipileClient(dsn="https://api.unipile.com/v2", api_key="k")
+    assert li.location_id("acc_1", "United Kingdom") == "101165590"  # exact name wins
+    assert calls[0][2] == {"type": "LOCATION", "keywords": "United Kingdom", "limit": 10}
+    li.search_people("acc_1", keywords="leadership coach", location_ids=["101165590"])
+    assert calls[-1][3] == {"keywords": "leadership coach", "location": ["101165590"]}

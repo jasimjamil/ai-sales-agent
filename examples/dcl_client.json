@@ -22,5 +22,6 @@
   "daily_invite_cap": 25,
   "daily_message_cap": 50,
   "demo_video_url": "media/AI_Closer_Demo_v1.mp4",
-  "lead_mode": "sellers"
+  "lead_mode": "sellers",
+  "target_locations": "United States, United Kingdom"
 }

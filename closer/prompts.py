@@ -75,7 +75,7 @@ SCORE_TASK = """Score each LinkedIn person below as a potential buyer of the cli
 
 For each person give:
 - fit (1-10): how well they match the ideal buyer (role, seniority, industry, can afford it, would benefit).
-- intent (1-10): {intent_rule}
+- intent (1-10): {intent_rule}{location_rule}
 - score (1-10): overall chance they buy, weighted roughly 60% fit and 40% intent. Be strict: most people should
   score below 7. Score 1-3 for: competitors (sell the same thing), recruiters, job seekers, students without
   budget, vendors pitching services, empty or fake profiles.

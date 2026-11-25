@@ -78,6 +78,9 @@ class Client(Base):
     topic_post_urls: Mapped[str] = mapped_column(Text, default="")       # specific posts whose engagers are leads
     creators: Mapped[str] = mapped_column(Text, default="")              # LinkedIn creators their buyers follow (URLs)
     exclude_keywords: Mapped[str] = mapped_column(Text, default="")      # skip headlines with these words (competitors...)
+    # Only leads based here, comma separated LinkedIn location names (e.g. "United States, United Kingdom").
+    # Used as LinkedIn's location filter in people searches; the AI also rejects profiles located elsewhere.
+    target_locations: Mapped[str] = mapped_column(Text, default="", server_default="")
     linkedin_search_api: Mapped[str] = mapped_column(String(32), default="classic")  # or "sales_navigator"
     search_state: Mapped[dict] = mapped_column(JSON, default=dict)       # pagination cursors + used posts
     voice_samples: Mapped[str] = mapped_column(Text, default="")         # posts/messages written by the client

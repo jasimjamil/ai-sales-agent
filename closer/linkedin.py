@@ -150,8 +150,19 @@ class UnipileClient:
         return r.json() if r.content else {}
 
     # ----- lead sources (reading - safe in DRY_RUN) --------------------------
+    def location_id(self, account_id: str, name: str) -> str | None:
+        """LinkedIn's id for a location name (e.g. "United Kingdom"), for the people-search location filter."""
+        if not self.configured or not name.strip():
+            return None
+        data = self._request("GET", f"/{account_id}/linkedin/search/parameters",
+                             params={"type": "LOCATION", "keywords": name.strip(), "limit": 10})
+        items = [i for i in _items(data) if i.get("id")]
+        exact = [i for i in items if (i.get("name") or "").strip().lower() == name.strip().lower()]
+        return str((exact or items)[0]["id"]) if (exact or items) else None
+
     def search_people(self, account_id: str, keywords: str = "", limit: int = 25, cursor: str | None = None,
-                      api: str = "classic", search_url: str = "") -> tuple[list[dict], str | None]:
+                      api: str = "classic", search_url: str = "", location_ids: list[str] | None = None
+                      ) -> tuple[list[dict], str | None]:
         """People search by keywords, or by a LinkedIn/Sales Navigator search URL copied from the browser.
         Returns (profiles, next_cursor). Pass next_cursor next time to get the following page."""
         label = "saved search" if search_url else f"search: {keywords}"
@@ -168,8 +179,10 @@ class UnipileClient:
             data = self._request("POST", f"/{account_id}/linkedin/sales-navigator/search/people", params=params,
                                  json={"keywords": keywords})
         else:
-            data = self._request("POST", f"/{account_id}/linkedin/search/people", params=params,
-                                 json={"keywords": keywords})
+            body = {"keywords": keywords}
+            if location_ids:
+                body["location"] = list(location_ids)
+            data = self._request("POST", f"/{account_id}/linkedin/search/people", params=params, json=body)
         people = [_normalize_person(i, label, source_type) for i in _items(data)]
         return [p for p in people if p][:limit], (data or {}).get("next_cursor")
 

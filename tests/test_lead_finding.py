@@ -196,3 +196,26 @@ def test_sellers_mode_scores_active_offers_not_engagement():
     from closer import prompts
     assert "NOT a reason for a low score" in prompts.INTENT_SELLERS
     assert "{intent_rule}" in prompts.SCORE_TASK
+
+
+def test_target_locations_filter_searches_and_scoring(client_id):
+    from closer import prompts
+    with session_scope() as s:
+        s.get(Client, client_id).target_locations = "United States, United Kingdom"
+    seen, lookups = [], []
+
+    class Loc(FakeLinkedIn):
+        def location_id(self, account_id, name):
+            lookups.append(name)
+            return {"United States": "103644278", "United Kingdom": "101165590"}[name]
+
+        def search_people(self, *a, **k):
+            seen.append(k.get("location_ids"))
+            return super().search_people(*a, **{x: v for x, v in k.items() if x != "location_ids"})
+
+    engine = Engine(linkedin=Loc(), crm_factory=FakeCRM, sleep=lambda _: None)
+    engine.find_leads(client_id)
+    engine.find_leads(client_id, ignore_backlog=True)
+    assert seen and all(ids == ["103644278", "101165590"] for ids in seen)
+    assert lookups == ["United States", "United Kingdom"]  # looked up once, then remembered
+    assert "{location_rule}" in prompts.SCORE_TASK

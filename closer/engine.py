@@ -366,7 +366,10 @@ class Engine:
             cursors = state.setdefault("cursors", {})
             searches = [("url:" + u[:300], dict(search_url=u)) for u in _split(client.search_urls, sep="\n")]
             # E) Keyword people searches, next page each day
-            searches += [("kw:" + kw, dict(keywords=kw, api=client.linkedin_search_api or "classic")) for kw in keywords]
+            api = client.linkedin_search_api or "classic"
+            loc_ids = self._location_ids(client, state) if api == "classic" else []
+            searches += [("kw:" + kw, dict(keywords=kw, api=api, **({"location_ids": loc_ids} if loc_ids else {})))
+                         for kw in keywords]
             for key, kwargs in searches:
                 if stopped():
                     break
@@ -387,6 +390,21 @@ class Engine:
                 source()
         self._collect_rate_limited = limited["hit"]
         return found
+
+    def _location_ids(self, client: Client, state: dict) -> list[str]:
+        """LinkedIn location ids for client.target_locations, looked up once and remembered in search_state."""
+        names = [n for n in _split(client.target_locations) if n]
+        if not names:
+            return []
+        cache = state.setdefault("location_ids", {})
+        for name in names:
+            if name not in cache:
+                try:
+                    cache[name] = self.li.location_id(client.unipile_account_id, name)
+                except LinkedInError as e:
+                    log.warning("Location '%s' could not be looked up: %s", name, e)
+                    continue
+        return [cache[n] for n in names if cache.get(n)]
 
     def find_leads(self, client_id: int, ignore_backlog: bool = False, score_cap: int | None = None,
                    buyer_list: bool = False) -> dict:
