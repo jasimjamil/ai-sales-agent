@@ -35,7 +35,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
                                          # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
                                          # buyer-list, guarantee, preview, status, add-test-lead,
                                          # test-send, test-reply, test-next, test-reset, daily-report,
-                                         # update-client, send-now, fill-leads, client-report, unipile-webhook, rotate-db-password
+                                         # update-client, send-now, fill-leads, withdraw-invites, client-report, unipile-webhook, rotate-db-password
 ```
 
 ## Safety switches (.env)
@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 112 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 128 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
@@ -70,7 +70,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Lead modes (`Client.lead_mode`): `engaged` (default: commenters/likers of topic posts = buyers showing interest)
   and `sellers` (the buyers sell themselves, e.g. course creators: profile searches first, post authors only, interest
   scored from their active offer). DCL uses `sellers`. `Client.target_locations` (e.g. "United States, United
-  Kingdom") becomes LinkedIn's location filter in classic people searches and a scoring rule (elsewhere = score 1-2).
+  Kingdom") becomes LinkedIn's location filter in classic people searches and a scoring rule (elsewhere = score 1-2);
+  `closer/geo.py` drops people clearly elsewhere before scoring and before inviting, and `withdraw-invites`
+  withdraws pending requests that went outside the target countries.
 - ✅ **Unipile API v2** (`closer/linkedin.py`), ported from the official v2 docs in `docs/unipile/`
   (`scripts/fetch_unipile_docs.sh` refreshes them; read the `reference_*.md` OpenAPI pages before changing calls).
   All LinkedIn routes are `/v2/{account_id}/...`; people search `/linkedin/search/people` (cursor pagination),

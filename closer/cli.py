@@ -29,6 +29,7 @@
     python -m closer.cli test-alert 7              # send the YES alert (email/WhatsApp) for that test lead
     python -m closer.cli send-now 1 [--count 25]   # real outreach now from the Mac (DRY_RUN must be false)
     python -m closer.cli fill-leads 1 [--target 25] # search in rounds until enough good leads wait
+    python -m closer.cli withdraw-invites 1 [--yes] # withdraw requests to people outside target_locations
     python -m closer.cli daily-report 1 [--send]   # script flow: today's numbers
     python -m closer.cli update-client 1 examples/dcl_client.json   # apply a JSON file to an existing client
     python -m closer.cli client-report 1 --out report.html   # page to show the client what the AI does
@@ -72,6 +73,9 @@ def main(argv=None):
     trp = sub.add_parser("test-reply", help="AI answers the test lead's LinkedIn replies (no webhook needed)")
     trp.add_argument("lead_id", type=int)
     trp.add_argument("--minutes", type=int, default=15, help="how long to keep watching the chat")
+    wi = sub.add_parser("withdraw-invites", help="withdraw pending requests to people outside target_locations")
+    wi.add_argument("client_id", type=int)
+    wi.add_argument("--yes", action="store_true", help="really withdraw (without it: only show who)")
     fl = sub.add_parser("fill-leads", help="search in rounds until enough good leads are waiting")
     fl.add_argument("client_id", type=int)
     fl.add_argument("--target", type=int, default=0, help="good leads waiting (default: today's invite limit)")
@@ -179,6 +183,11 @@ def main(argv=None):
     elif args.cmd == "client-report":
         from .report_html import build_client_report
         return build_client_report(args.client_id, args.out, args.messages)
+    elif args.cmd == "withdraw-invites":
+        for line in Engine().withdraw_off_target_invites(args.client_id, apply=args.yes):
+            print(line)
+        if not args.yes:
+            print("\nNothing was changed. To withdraw these requests run the same command with --yes")
     elif args.cmd == "fill-leads":
         r = Engine().fill_leads(args.client_id, target=args.target or None, max_rounds=args.rounds)
         print(r)

@@ -350,6 +350,33 @@ class UnipileClient:
                  "is_sender": bool(m.get("is_sender")), "is_event": bool(m.get("is_event")),
                  "timestamp": m.get("timestamp", "")} for m in _items(data)]
 
+    def sent_invitations(self, account_id: str, max_pages: int = 10) -> list[dict]:
+        """Pending connection requests sent by the account: [{id (request id), user_id, public_identifier}]."""
+        if not self.configured:
+            return []
+        out, cursor = [], None
+        for _ in range(max_pages):
+            params = {"type": "sent", "limit": 100}
+            if cursor:
+                params["cursor"] = cursor
+            data = self._request("GET", f"/{account_id}/users/me/relation-requests", params=params) or {}
+            for item in _items(data):
+                user = item.get("user") if isinstance(item.get("user"), dict) else {}
+                out.append({"id": item.get("id", ""), "user_id": user.get("id", ""),
+                            "public_identifier": user.get("public_identifier", ""),
+                            "name": user.get("display_name", "")})
+            cursor = data.get("next_cursor")
+            if not cursor:
+                break
+        return out
+
+    def cancel_invitation(self, account_id: str, request_id: str, force: bool = False) -> None:
+        """Withdraw a pending connection request (blocked in DRY_RUN unless force)."""
+        if (self.dry_run and not force) or not self.configured:
+            log.info("[DRY_RUN] withdraw invitation %s", request_id)
+            return
+        self._request("POST", f"/{account_id}/users/me/relation-requests/{request_id}/cancel")
+
     def recent_relations(self, account_id: str, limit: int = 100) -> list[dict]:
         """The account's 1st-degree connections (one page, newest first on LinkedIn): {id, public_identifier}.
         Used to notice accepted invitations without the webhook."""

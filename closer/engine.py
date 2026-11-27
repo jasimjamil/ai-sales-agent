@@ -26,7 +26,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import flag_modified
 
-from . import alerts, quality, safety, script
+from . import alerts, geo, quality, safety, script
 from .brain import BrainError, get_brain
 from .config import get_settings
 from .crm import CRMError, GHLClient, dcl_note, safe
@@ -391,6 +391,11 @@ class Engine:
         self._collect_rate_limited = limited["hit"]
         return found
 
+    @staticmethod
+    def outside_targets(client: Client, location: str) -> bool:
+        """True only when the location is clearly outside client.target_locations (unknown = not outside)."""
+        return geo.location_matches(location, _split(client.target_locations)) is False
+
     def _location_ids(self, client: Client, state: dict) -> list[str]:
         """LinkedIn location ids for client.target_locations, looked up once and remembered in search_state."""
         names = [n for n in _split(client.target_locations) if n]
@@ -472,6 +477,23 @@ class Engine:
                     p["location"] = full.get("location") or p.get("location", "")
                     p["is_connected"] = p.get("is_connected") or full.get("is_connected")
                     stats["enriched"] += 1
+
+            # Clearly outside the target countries: don't score or contact; remember so they aren't re-checked
+            if client.target_locations:
+                keep = []
+                for p in fresh:
+                    if self.outside_targets(client, p.get("location", "")):
+                        stats["excluded"] += 1
+                        session.add(Lead(client_id=client.id, provider_id=p["id"],
+                                         public_identifier=p.get("public_identifier", ""), name=p.get("name", ""),
+                                         headline=p.get("headline", ""), location=p.get("location", ""),
+                                         profile_url=p.get("profile_url", ""), source=p.get("source", ""),
+                                         source_type=p.get("source_type", ""), score=0, status=DISQUALIFIED,
+                                         score_reason=f"outside target locations ({p.get('location', '')})"))
+                    else:
+                        keep.append(p)
+                fresh = keep
+                session.flush()
 
             # Claude scores them in batches of 20 (one API call per batch)
             for i in range(0, len(fresh), 20):
@@ -626,6 +648,10 @@ class Engine:
             for lead in accepted + new_leads:
                 if max_sends is not None and sent >= max_sends:
                     break
+                if lead.status == NEW and client.target_locations and self.outside_targets(client, lead.location):
+                    lead.status = DISQUALIFIED
+                    lead.score_reason = f"outside target locations ({lead.location}); {lead.score_reason or ''}"
+                    continue
                 if not self.linkedin_ready(client):
                     break
                 needs_invite = not lead.is_connected
@@ -635,7 +661,7 @@ class Engine:
                     continue
                 with_note = needs_invite and self.notes_allowed(client)
                 try:
-                    text = ""
+                    text, sent_note = "", ""
                     if script.is_script(client):
                         if with_note:
                             text = self._script_note(client, lead)
@@ -670,7 +696,15 @@ class Engine:
                 safe(crm.move_stage, lead)
                 if needs_invite and script.is_script(client):
                     safe(crm.add_tags, lead, [script.TAGS["invited"]])
-                if text:
+                if needs_invite:
+                    note = (f"Connection request sent from LinkedIn with this note:\n{sent_note}" if sent_note else
+                            "Connection request sent from LinkedIn without a note (LinkedIn allows only a few "
+                            "notes a month on a free account).")
+                    if script.is_script(client) and not sent_note:
+                        note += ("\nWhen they accept, the AI sends this first message:\n"
+                                 + script.fill_name(script.templates(client)["A"], lead))
+                    safe(crm.add_note, lead, note)
+                elif text:
                     safe(crm.add_note, lead, f"AI sent first message:\n{text}")
                 sent += 1
                 session.commit()
@@ -1338,6 +1372,47 @@ class Engine:
             safe(crm.add_note, lead, "Accepted the LinkedIn connection request.")
             self._script_accepted(session, client, lead, crm)
             return True
+
+    def withdraw_off_target_invites(self, client_id: int, apply: bool = False) -> list[str]:
+        """Pending connection requests to people clearly outside client.target_locations: list them, and with
+        apply=True withdraw them on LinkedIn and close the lead (card -> Lost)."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client or not client.target_locations:
+                return ["no target locations set for this client"]
+            try:
+                pending = self.li.sent_invitations(client.unipile_account_id)
+            except LinkedInError as e:
+                return [f"could not read the sent invitations: {e}"]
+            by_user = {p["user_id"]: p for p in pending if p["user_id"]}
+            by_public = {p["public_identifier"].lower(): p for p in pending if p["public_identifier"]}
+            leads = session.execute(select(Lead).where(Lead.client_id == client.id, Lead.status == INVITED)
+                                    ).scalars().all()
+            crm = self.crm_factory(client)
+            out, done = [], 0
+            for lead in leads:
+                if not self.outside_targets(client, lead.location):
+                    continue
+                req = by_user.get(lead.provider_id) or by_public.get((lead.public_identifier or "").lower())
+                if not req:
+                    continue  # already accepted / withdrawn / expired
+                if not apply:
+                    out.append(f"would withdraw: {lead.name} - {lead.location}")
+                    continue
+                try:
+                    self.li.cancel_invitation(client.unipile_account_id, req["id"], force=True)
+                except LinkedInError as e:
+                    out.append(f"could not withdraw {lead.name}: {e}")
+                    continue
+                self._set_status(session, lead, LOST, crm, force=True)
+                safe(crm.add_note, lead, f"Connection request withdrawn: outside target locations ({lead.location}).")
+                out.append(f"withdrawn: {lead.name} - {lead.location}")
+                done += 1
+                session.commit()
+                self.sleep(random.uniform(3, 8))
+            if not out:
+                out.append(f"all {len(leads)} pending requests are inside {client.target_locations} (or unknown)")
+            return out
 
     def check_accepted(self, client_id: int) -> int:
         """Every 30 min: compare pending invitations with the account's newest connections, so accepted
