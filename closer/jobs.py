@@ -6,7 +6,7 @@
                   OUTREACH_HOURS hours after work starts)
     every hour    follow-ups and check-ins
     every hour    build any Day-1 Buyer List that was ordered ($47 add-on)
-    every day     find + score new leads
+    3x a day      find + score new leads, until today's invitations are covered
     every Monday  weekly report email
     every hour    daily report for script-flow clients at 20:00 their time
 
@@ -49,7 +49,7 @@ def daily_lead_finding(engine: Engine):
             if _pending_buyer_list(client_id):
                 engine.build_buyer_list(client_id)
             else:
-                engine.fill_leads(client_id, max_rounds=4)  # enough new leads for today's invitations
+                engine.fill_leads(client_id, max_rounds=2)  # enough new leads for today's invitations
         except Exception as e:  # noqa: BLE001
             log.exception("Lead finding failed for client %s", client_id)
             engine.record_error(client_id, "find_leads", e)
@@ -95,7 +95,10 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     sched.add_job(_for_each_client, "cron", minute="3,33", args=[engine, "check_accepted"], id="check_accepted")
     sched.add_job(scheduled_outreach, "cron", minute="7,22,37,52", args=[engine], id="outreach")
     sched.add_job(_for_each_client, "cron", minute=37, args=[engine, "run_followups"], id="followups")
-    sched.add_job(daily_lead_finding, "cron", hour=5, minute=13, args=[engine], id="find_leads")
+    # Three short searches a day (07:13, 11:13, 14:13 Bucharest in winter) instead of one long one: fewer LinkedIn
+    # "slow down" answers, and a day that started with few good leads gets topped up. Each run does nothing
+    # when enough good leads are already waiting.
+    sched.add_job(daily_lead_finding, "cron", hour="5,9,12", minute=13, args=[engine], id="find_leads")
     # A client who just went live with a Buyer List order shouldn't wait until tomorrow morning
     sched.add_job(pending_buyer_lists, "cron", minute=23, args=[engine], id="buyer_lists")
     sched.add_job(_for_each_client, "cron", day_of_week="mon", hour=7, minute=3, args=[engine, "weekly_report"],

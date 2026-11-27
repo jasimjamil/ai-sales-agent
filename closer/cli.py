@@ -624,6 +624,15 @@ def _status() -> int:
                                f"{get_settings().warmup_days} (Railway Variables: WARMUP_DAYS=0 for the full limit now)")
             if waiting < safety.invite_cap(c):
                 reasons.append(f"only {waiting} new leads waiting (python -m closer.cli run find_leads {c.id})")
+            last = (c.search_state or {}).get("last_search")
+            if last:
+                print(f"     Last search: {last.get('at', '')[:16].replace('T', ' ')} UTC - found {last.get('found', 0)}, "
+                      f"new {last.get('new', 0)}, outside countries/excluded {last.get('excluded', 0)}, "
+                      f"scored {last.get('scored', 0)}, good (7+) {last.get('qualified', 0)}"
+                      + (", stopped by LinkedIn rate limit" if last.get("rate_limited") else ""))
+                if last.get("scored") and last.get("qualified", 0) * 5 < last.get("scored", 0):
+                    reasons.append(f"few good leads: only {last.get('qualified', 0)} of {last.get('scored', 0)} scored "
+                                   "people were a good fit (see 'Last search')")
             print(f"     Mode:       {'TEST (DRY_RUN)' if get_settings().dry_run else 'LIVE'}")
             for r in reasons:
                 print(f"     Why fewer:  {r}")

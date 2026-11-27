@@ -121,3 +121,15 @@ def test_ghl_note_says_what_was_sent_and_what_follows(us_uk_client):
     assert any("without a note" in n and "When they accept, the AI sends this first message:\nThanks for connecting"
                in n for n in notes)
     assert not any(n.startswith("AI sent first message") for n in notes)
+
+
+def test_status_shows_the_last_search(client_id, capsys):
+    from closer import cli
+    from closer.jobs import build_scheduler
+    engine = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM, sleep=lambda _: None)
+    stats = engine.find_leads(client_id)
+    assert cli.main(["status"]) == 0
+    out = capsys.readouterr().out
+    assert f"found {stats['found']}" in out and f"good (7+) {stats['qualified']}" in out
+    job = build_scheduler(engine).get_job("find_leads")
+    assert "5,9,12" in str(job.trigger)  # three searches a day

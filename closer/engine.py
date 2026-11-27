@@ -526,6 +526,10 @@ class Engine:
                         safe(crm.ensure_contact, lead)
                         if buyer_list:
                             safe(crm.add_tags, lead, ["day1-buyer-list"])
+            last = dict(client.search_state or {})
+            last["last_search"] = {"at": utcnow().isoformat(timespec="minutes"), **stats}
+            client.search_state = last
+            flag_modified(client, "search_state")
         log.info("find_leads client=%s %s", client_id, stats)
         return stats
 
