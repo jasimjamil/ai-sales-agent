@@ -133,3 +133,12 @@ def test_status_shows_the_last_search(client_id, capsys):
     assert f"found {stats['found']}" in out and f"good (7+) {stats['qualified']}" in out
     job = build_scheduler(engine).get_job("find_leads")
     assert "5,9,12" in str(job.trigger)  # three searches a day
+
+
+def test_waiting_lists_leads_with_location_check(us_uk_client, capsys):
+    from closer import cli
+    lead(us_uk_client, "ACoUK", "Leeds, England, United Kingdom")
+    lead(us_uk_client, "ACoIN", "Pune, India")
+    assert cli.main(["waiting", str(us_uk_client)]) == 0
+    out = capsys.readouterr().out
+    assert "[OK ]" in out and "Leeds" in out and "[OUT]" in out and "skipped automatically" in out
