@@ -45,6 +45,7 @@ import time
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import OperationalError
 
 from .config import get_settings
 from .crm import CRMError, GHLClient
@@ -132,6 +133,12 @@ def main(argv=None):
         init_db()
     except OldDatabaseError as e:
         print(e)
+        return 1
+    except OperationalError as e:
+        print(f"Can't reach the database ({database_label()}).\n"
+              "- Check this computer's internet connection (open github.com in the browser; turn off VPN).\n"
+              "- Check in Railway that the Postgres service is running and has public access.\n"
+              f"Details: {str(e.orig if hasattr(e, 'orig') else e).splitlines()[0][:200]}")
         return 1
     if getattr(args, "client_id", None) is not None:
         with session_scope() as s:

@@ -201,3 +201,16 @@ def test_outreach_hours_sends_the_daily_quota_faster(client_id, monkeypatch):
     monkeypatch.setattr(get_settings(), "outreach_hours", 0)
     jobs.scheduled_outreach(E())
     assert calls[-1] == 2  # spread over the 11-hour working day
+
+
+def test_cli_explains_an_unreachable_database(monkeypatch, capsys):
+    from sqlalchemy.exc import OperationalError
+    from closer import cli
+
+    def boom():
+        raise OperationalError("connect", {}, Exception("connection to server failed: Operation timed out"))
+
+    monkeypatch.setattr(cli, "init_db", boom)
+    assert cli.main(["status"]) == 1
+    out = capsys.readouterr().out
+    assert "Can't reach the database" in out and "internet connection" in out and "Traceback" not in out
