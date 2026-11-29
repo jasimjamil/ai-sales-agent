@@ -44,6 +44,10 @@ def get_engine() -> Engine:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    from .client_config import apply_client_config
+
+    for line in apply_client_config():  # config/clients.json -> database, on every deploy
+        log.info("Client settings applied: %s", line)
     scheduler = None
     if os.getenv("RUN_SCHEDULER", "true").lower() == "true":
         from .jobs import build_scheduler

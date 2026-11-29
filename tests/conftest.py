@@ -53,6 +53,7 @@ class FakeCRM:
 def fresh_db(tmp_path):
     s = get_settings()
     s.dry_run, s.fake_ai, s.ignore_hours = True, True, True
+    s.client_config_file = ""  # don't apply the real config/clients.json to test databases
     db.reset_engine(f"sqlite:///{tmp_path / 'test.db'}")
     db.init_db()
     FakeCRM.calls = []

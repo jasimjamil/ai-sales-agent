@@ -75,7 +75,9 @@ class Settings(BaseSettings):
     daily_reply_cap: int = 150       # replies to people who wrote back
     # Warm-up: a newly connected LinkedIn account starts low and reaches the full caps after WARMUP_DAYS
     warmup_days: int = 28
-    daily_report_hour: int = 20      # script-flow clients get a daily numbers email at this local hour
+    daily_report_hour: int = 20
+    # Client settings applied on every server start (see closer/client_config.py); "" = off
+    client_config_file: str = "config/clients.json"      # script-flow clients get a daily numbers email at this local hour
     warmup_start_invites: int = 5
     warmup_start_messages: int = 10
     work_start_hour: int = 8         # local time of the client

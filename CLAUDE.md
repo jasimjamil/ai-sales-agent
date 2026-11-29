@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 134 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 136 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
@@ -69,6 +69,9 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - ✅ Any GHL pipeline works (`ghl_pipeline_name` + `crm.auto_map_stages` synonyms; won/lost via card status;
   stages re-read automatically if the client edits the pipeline).
 - `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
+- ✅ **Client settings as code:** `config/clients.json` is applied to the database on every server start
+  (`closer/client_config.py`, only when an entry changed). DCL's live settings (Unipile account, US/UK, 20/day,
+  script, video with first DM) live there: edit + push to main = applied on Railway, no laptop needed.
 - Lead modes (`Client.lead_mode`): `engaged` (default: commenters/likers of topic posts = buyers showing interest)
   and `sellers` (the buyers sell themselves, e.g. course creators: profile searches first, post authors only, interest
   scored from their active offer). DCL uses `sellers`. `Client.target_locations` (e.g. "United States, United
