@@ -167,6 +167,29 @@ class Engine:
             safe(dcl_note, client.dcl_contact_id, f"⚠️ LinkedIn disconnected for this client. Reconnect link: {link}")
         log.info("LinkedIn status client=%s %s -> %s", client.id, previous, status)
 
+    def refresh_linkedin_status(self, client_id: int) -> str:
+        """Ask Unipile whether the client's LinkedIn works. Without the webhook this is how a reconnected
+        account is noticed (the AI resumes by itself). Returns Unipile's status ('' if unknown)."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client or not client.unipile_account_id:
+                return ""
+            try:
+                status = self.li.account_status(client.unipile_account_id)
+            except AccountDisconnected as e:
+                self.set_linkedin_status(client, "disconnected", str(e))
+                return "disconnected"
+            except LinkedInError as e:
+                log.warning("Could not check LinkedIn status for client %s: %s", client_id, e)
+                return ""
+            if status in ("running", "degraded", "partial") and client.linkedin_status != "ok":
+                self.set_linkedin_status(client, "ok", f"Unipile status: {status}")
+                if (client.last_error or "").startswith("LinkedIn disconnected"):
+                    client.last_error = ""
+            elif status in ("disconnected", "errored") and client.linkedin_status != "disconnected":
+                self.set_linkedin_status(client, "disconnected", f"Unipile status: {status}")
+            return status
+
     def set_linkedin_status_by_account(self, account_id: str, status: str, reason: str = "") -> bool:
         with session_scope() as session:
             client = session.execute(select(Client).where(Client.unipile_account_id == account_id)).scalar_one_or_none()

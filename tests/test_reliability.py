@@ -214,3 +214,28 @@ def test_cli_explains_an_unreachable_database(monkeypatch, capsys):
     assert cli.main(["status"]) == 1
     out = capsys.readouterr().out
     assert "Can't reach the database" in out and "internet connection" in out and "Traceback" not in out
+
+
+def test_linkedin_status_recovers_without_webhook(client_id, capsys):
+    from closer import cli
+    from closer.db import session_scope
+    from closer.engine import Engine
+    from closer.models import Client
+    from tests.conftest import FakeCRM
+    from tests.test_lead_finding import FakeLinkedIn
+
+    class StatusLI(FakeLinkedIn):
+        status = "disconnected"
+
+        def account_status(self, account_id):
+            return StatusLI.status
+
+    engine = Engine(linkedin=StatusLI(), crm_factory=FakeCRM, sleep=lambda _: None)
+    assert engine.refresh_linkedin_status(client_id) == "disconnected"
+    with session_scope() as s:
+        assert s.get(Client, client_id).linkedin_status == "disconnected"
+    StatusLI.status = "running"
+    assert engine.refresh_linkedin_status(client_id) == "running"
+    with session_scope() as s:
+        c = s.get(Client, client_id)
+        assert c.linkedin_status == "ok" and not c.last_error.startswith("LinkedIn disconnected")

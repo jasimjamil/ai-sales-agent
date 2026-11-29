@@ -101,6 +101,8 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     sched.add_job(daily_lead_finding, "cron", hour="5,9,12", minute=13, args=[engine], id="find_leads")
     # A client who just went live with a Buyer List order shouldn't wait until tomorrow morning
     sched.add_job(pending_buyer_lists, "cron", minute=23, args=[engine], id="buyer_lists")
+    # Is each client's LinkedIn still connected / connected again? (works without the Unipile webhook)
+    sched.add_job(_for_each_client, "cron", minute=1, args=[engine, "refresh_linkedin_status"], id="linkedin_status")
     sched.add_job(_for_each_client, "cron", day_of_week="mon", hour=7, minute=3, args=[engine, "weekly_report"],
                   id="weekly_report")
     # Script-flow clients: daily numbers at 20:00 their time (checked every hour)

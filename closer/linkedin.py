@@ -417,6 +417,12 @@ class UnipileClient:
                         "provider_id": "", "username": "", "created_at": str(item.get("created_at", ""))})
         return out
 
+    def account_status(self, account_id: str) -> str:
+        """Unipile's status for the account: running | degraded | partial | errored | disconnected."""
+        if not self.configured or not account_id:
+            return ""
+        return str((self._request("GET", f"/accounts/{account_id}") or {}).get("status", ""))
+
     def raw_accounts(self):
         """Unipile's unprocessed answer for GET /accounts (to debug)."""
         return self._request("GET", "/accounts")

@@ -116,7 +116,8 @@ def main(argv=None):
     pv.add_argument("client_id", type=int)
     pv.add_argument("--count", type=int, default=1, help="how many sample leads (each takes about a minute)")
     pv.add_argument("--out", help="also save as a Markdown file to share with the client")
-    for name in ("activate", "deactivate", "ghl-test", "linkedin-sync", "stats", "show", "buyer-list"):
+    for name in ("activate", "deactivate", "ghl-test", "linkedin-sync", "linkedin-check", "stats", "show",
+                 "buyer-list"):
         sub.add_parser(name).add_argument("client_id", type=int)
     ll = sub.add_parser("linkedin-link")
     ll.add_argument("client_id", type=int)
@@ -419,6 +420,18 @@ def main(argv=None):
         print(f"Key works. LinkedIn accounts connected: {len(accounts)}")
         for a in accounts:
             print(f"  id={a['id']}  name={a['name']}  {a['username']}")
+    elif args.cmd == "linkedin-check":
+        status = Engine().refresh_linkedin_status(args.client_id)
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            print(f"Unipile says: {status or 'unknown (could not ask)'}  ->  AI: "
+                  f"{'working on LinkedIn' if c.linkedin_status == 'ok' else 'PAUSED on LinkedIn'}")
+            if c.linkedin_status != "ok":
+                if c.last_error:
+                    print(f"Reason: {c.last_error[:300]}")
+                print("\nReconnect: open the Unipile dashboard > Accounts > the LinkedIn account > Reconnect, or send "
+                      f"the client this link:\n  {get_settings().public_base_url.rstrip('/')}/connect/{c.public_token}"
+                      f"\nThen run: python -m closer.cli linkedin-check {c.id}")
     elif args.cmd == "linkedin-sync":
         li = Engine().li
         if not li.configured:

@@ -32,7 +32,7 @@ python -m pytest -q                      # all tests (no network; fakes for Clau
 python scripts/demo.py                   # end-to-end demo, nothing sent
 uvicorn closer.api:app --reload          # local server
 python -m closer.cli --help              # add-client, set, show, activate, ghl-pipeline, ghl-test,
-                                         # linkedin-test, linkedin-link, linkedin-sync, run <job>, stats,
+                                         # linkedin-test, linkedin-link, linkedin-sync, linkedin-check, run <job>, stats,
                                          # buyer-list, guarantee, preview, status, add-test-lead,
                                          # test-send, test-reply, test-next, test-reset, daily-report,
                                          # update-client, send-now, fill-leads, waiting, withdraw-invites, client-report, unipile-webhook, rotate-db-password
@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 131 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 132 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
   NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
@@ -57,7 +57,8 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
   messages for a client (nothing saved/sent) - use it to check quality before going live.
 - ✅ Reliability: LinkedIn warm-up caps (`safety.invite_cap`/`message_cap`), quality guard on every AI message
   (`quality.py`, one rewrite then hand-over), LinkedIn disconnect detection + alerts (`alerts.py`,
-  `engine.set_linkedin_status`), job errors on `Client.last_error`, `closer.cli status`.
+  `engine.set_linkedin_status`; hourly `engine.refresh_linkedin_status` asks Unipile and resumes by itself after a
+  reconnect, `closer.cli linkedin-check`), job errors on `Client.last_error`, `closer.cli status`.
 - ✅ Channels: LinkedIn (Unipile), Instagram + Facebook Messenger + email (through GHL Conversations).
 - ✅ Database migrations (Alembic, `migrations/versions`); `init_db()` upgrades on every start.
 - No custom frontend: GHL is the UI (pipeline, notes, alerts, funnels for sales page/checkout/setup form).
