@@ -706,11 +706,14 @@ class Engine:
                             lead.first_contact_at = utcnow()
                         self._script_mark(client, lead, "note" if sent_note else "")
                     else:
-                        self._send_chat(client, lead, text)
+                        text, with_video = self._send_step_a(client, lead, text)
                         self._record(session, lead, "out", "opener", text)
                         lead.first_contact_at = utcnow()
                         self._set_status(session, lead, CONTACTED, crm)
-                        self._script_mark(client, lead, "A")
+                        self._script_mark(client, lead, "C" if with_video else "A")
+                        if with_video:
+                            safe(crm.ensure_contact, lead)
+                            safe(crm.add_tags, lead, [script.TAGS["video"]])
                 except QualityFailed as q:
                     safe(crm.ensure_contact, lead)
                     self._hold_for_human(lead, crm, q.text, f"quality check: {q}", "first message")
@@ -979,6 +982,19 @@ class Engine:
             self._send_chat(client, lead, text)
             return text
 
+    def _send_step_a(self, client: Client, lead: Lead, text: str) -> tuple[str, bool]:
+        """Send step A; with the video_with_first_dm option the demo video goes with it. If the video can't be
+        loaded the plain message is sent. Returns (text sent, video attached?)."""
+        if script.is_script(client) and script.video_with_first_dm(client):
+            try:
+                files = self._demo_video(client)
+            except SendFailed as e:
+                log.warning("Video not attached to the first message for lead %s: %s", lead.id, e)
+            else:
+                return self._send_video(client, lead, text, files), True
+        self._send_chat(client, lead, text)
+        return text, False
+
     def _script_respond(self, session, client: Client, lead: Lead, crm) -> str:
         tpl = script.templates(client)
         step = lead.script_step or ""
@@ -1123,14 +1139,20 @@ class Engine:
             if not self.linkedin_ready(client) or safety.remaining_cold_messages(session, client) <= 0:
                 break
             text = script.fill_name(tpl[step], lead)
+            with_video = False
             try:
-                self._send_chat(client, lead, text)
+                if step == "A":
+                    text, with_video = self._send_step_a(client, lead, text)
+                else:
+                    self._send_chat(client, lead, text)
             except LinkedInError as e:
                 self._note_li_error(client, e)
                 log.warning("Script step %s for lead %s failed: %s", step, lead.id, e)
                 continue
             self._record(session, lead, "out", "followup", text)
-            self._script_mark(client, lead, step)
+            self._script_mark(client, lead, "C" if with_video else step)
+            if with_video:
+                safe(crm.add_tags, lead, [script.TAGS["video"]])
             self._set_status(session, lead, CONTACTED, crm)
             safe(crm.add_note, lead, f"AI script step {step}:\n{text}")
             stats["followups"] += 1

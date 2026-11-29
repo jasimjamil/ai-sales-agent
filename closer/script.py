@@ -49,12 +49,18 @@ TAGS = {"invited": "invited", "accepted": "accepted", "answered": "answered", "v
         "yes": "yes", "no": "no"}
 
 
+def video_with_first_dm(client: Client | None) -> bool:
+    """Option (Client.script {"video_with_first_dm": true}): attach the demo video to the first DM after they
+    accept (step A) instead of offering it in B. The lead then continues from the 'after the video' step."""
+    return bool(client and isinstance(client.script, dict) and client.script.get("video_with_first_dm"))
+
+
 def is_script(client: Client | None) -> bool:
     return bool(client and (client.flow or "sales") == "script")
 
 
 def templates(client: Client) -> dict:
-    return {**DEFAULT_SCRIPT, **{k: v for k, v in (client.script or {}).items() if v}}
+    return {**DEFAULT_SCRIPT, **{k: v for k, v in (client.script or {}).items() if v and isinstance(v, str)}}
 
 
 def first_name(lead: Lead) -> str:

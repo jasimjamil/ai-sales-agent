@@ -327,3 +327,30 @@ def test_note_limit_is_remembered_until_next_month(script_client):
         assert not engine.notes_allowed(c)
         c.search_state = {**c.search_state, "notes_blocked_until": "2000-01-01T00:00:00"}
         assert engine.notes_allowed(c)  # a new month: notes are tried again
+
+
+def test_video_with_first_dm_option(script_client):
+    with session_scope() as s:
+        s.get(Client, script_client).script = {"video_with_first_dm": True}
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, status="invited", is_connected=True)  # accepted a request without a note
+    assert engine.send_outreach(script_client, pace=False) == 1
+    assert li.sent[-1][2].startswith("Thanks for connecting, Muhammad.")
+    assert li.files == ["AI_Closer_Demo_v1.mp4"] and "video-sent" in tags()
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "C"  # continues from 'after the video'
+    li.say("Interesting, does it work for coaches too?")
+    lid, mid = engine.handle_inbound(InboundMessage(account_id="acc-1", chat_id="chat-ACoT", sender_provider_id="ACoT",
+                                                    text="Interesting, does it work for coaches too?", message_id="q1"))
+    assert engine.respond_to_lead(lid, mid, delay=False) == "replied:question"
+    assert "could something like this help fill your course" in li.sent[-1][2].lower()
+    assert li.files == ["AI_Closer_Demo_v1.mp4"]  # the video is not sent twice
+
+
+def test_video_option_is_off_by_default(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    new_lead(script_client, status="invited", is_connected=True)
+    engine.send_outreach(script_client, pace=False)
+    assert getattr(li, "files", []) == []
