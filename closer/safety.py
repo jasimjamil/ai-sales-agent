@@ -100,15 +100,20 @@ def warmup_day(client: Client, now_utc: datetime | None = None) -> int | None:
     return max(0, (now - start).days)
 
 
+def warmup_length(client: Client) -> int:
+    """Warm-up days for this client (its own setting, else WARMUP_DAYS)."""
+    return client.warmup_days if client.warmup_days is not None else get_settings().warmup_days
+
+
 def _warmed_up(full: int, start: int, client: Client) -> int:
     """New LinkedIn accounts start low and rise in a straight line to the full cap over WARMUP_DAYS.
     Sudden jumps in activity are what get accounts restricted."""
-    s = get_settings()
+    days = warmup_length(client)
     day = warmup_day(client)
-    if day is None or s.warmup_days <= 0 or day >= s.warmup_days:
+    if day is None or days <= 0 or day >= days:
         return full
     start = min(start, full)
-    return start + int((full - start) * day / s.warmup_days)
+    return start + int((full - start) * day / days)
 
 
 def invite_cap(client: Client) -> int:

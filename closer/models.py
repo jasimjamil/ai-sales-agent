@@ -119,6 +119,10 @@ class Client(Base):
     script: Mapped[dict | None] = mapped_column(JSON, nullable=True, default=dict)           # per-step templates; {} = default script
     demo_video_url: Mapped[str] = mapped_column(Text, default="", server_default="")  # video sent at step C
 
+    # Warm-up length for this client's LinkedIn in days (None = WARMUP_DAYS; 0 = full daily limit from day 1,
+    # when the client accepts that risk)
+    warmup_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
     # Optional per-client overrides of the global caps (0 = use global)
     daily_invite_cap: Mapped[int] = mapped_column(Integer, default=0)
     daily_message_cap: Mapped[int] = mapped_column(Integer, default=0)

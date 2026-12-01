@@ -912,7 +912,7 @@ class Engine:
         raise QualityFailed(text, problems)
 
     def _script_note(self, client: Client, lead: Lead) -> str:
-        template = script.templates(client)["note"]
+        template = script.prefill(script.templates(client)["note"], lead)
         return self._script_checked(lead, "invite",
                                     lambda fb: self.brain.write_script_note(client, lead, template, feedback=fb))
 
@@ -996,9 +996,10 @@ class Engine:
         return text, False
 
     def _script_respond(self, session, client: Client, lead: Lead, crm) -> str:
-        tpl = script.templates(client)
+        tpl = {k: script.prefill(v, lead) for k, v in script.templates(client).items()}
         step = lead.script_step or ""
-        context, question = script.STEP_CONTEXT.get(step, script.STEP_CONTEXT[""])
+        people = script.audience(lead)[0]
+        context, question = (x.format(people=people) for x in script.STEP_CONTEXT.get(step, script.STEP_CONTEXT[""]))
         not_now = {"B": {"answered"}, "C": {"answered", "wants_video"}, "D": {"answered", "wants_video"}}.get(step, set())
         feedback, decision, text, problems = "", None, "", []
         try:
@@ -1031,10 +1032,12 @@ class Engine:
             return self._script_yes(session, client, lead, crm)
         if intent == "no":
             lead.needs_reply = False
+            goodbye = self._script_goodbye(session, client, lead)
             self._set_status(session, lead, LOST, crm, force=True)
             safe(crm.add_tags, lead, [script.TAGS["no"]])
             self._record(session, lead, "event", "no", "")
-            safe(crm.add_note, lead, "Said no - the AI stopped and will never message them again.")
+            safe(crm.add_note, lead, "Said no - the AI " + (f"answered \"{goodbye}\" and " if goodbye else "")
+                 + "stopped; it will never message them again.")
             return "no"
         if decision.needs_human or intent == "asked_if_ai":
             lead.needs_human, lead.needs_reply = True, False
@@ -1072,6 +1075,20 @@ class Engine:
             safe(crm.add_tags, lead, [script.TAGS["video"]])
         safe(crm.add_note, lead, f"AI replied ({intent}{', video attached' if files else ''}):\n{text}")
         return f"replied:{intent}"
+
+    def _script_goodbye(self, session, client: Client, lead: Lead) -> str:
+        """NO / STOP: one polite closing line ("Thank you, {Name}. All the best!"), then nothing ever again."""
+        text = script.fill_name(script.templates(client).get("no", ""), lead).strip()
+        if not text or lead.channel != "linkedin":
+            return ""
+        try:
+            self._send_chat(client, lead, text)
+        except LinkedInError as e:
+            self._note_li_error(client, e)
+            log.warning("Goodbye message to lead %s failed: %s", lead.id, e)
+            return ""
+        self._record(session, lead, "out", "reply", text)
+        return text
 
     def _script_yes(self, session, client: Client, lead: Lead, crm) -> str:
         """YES: the bot stops for this person and the client is told right away - they close it themselves."""
@@ -1276,6 +1293,11 @@ class Engine:
             if msg.chat_id and not lead.chat_id:
                 lead.chat_id = msg.chat_id
             lead.is_connected = True
+            if lead.status == OPTED_OUT or (script.is_script(client) and lead.status == LOST):
+                # Said no / stop earlier: keep their message for the record, but the AI never writes again.
+                self._record(session, lead, "in", "inbound", msg.text, msg.message_id)
+                safe(crm.add_note, lead, f"{lead.name} wrote again after saying no (the AI stays silent):\n{msg.text}")
+                return None, None
             first_reply = lead.last_inbound_at is None
             saved = self._record(session, lead, "in", "inbound", msg.text, msg.message_id)
             lead.warm_nudges = 0
@@ -1285,6 +1307,8 @@ class Engine:
                 safe(crm.add_tags, lead, [script.TAGS["answered"]])
 
             if safety.looks_like_opt_out(msg.text):
+                if script.is_script(client):
+                    self._script_goodbye(session, client, lead)
                 self._set_status(session, lead, OPTED_OUT, crm, force=True)
                 safe(crm.add_tags, lead, ["opted-out"] + ([script.TAGS["no"]] if script.is_script(client) else []))
                 if script.is_script(client):

@@ -182,11 +182,10 @@ based on these numbers from the last 7 days. Mention 1 concrete highlight and 1 
 
 # ----- script flow (closer/script.py) -----------------------------------------------------------------------
 SCRIPT_NOTE_TASK = """Fill in the client's connection request note for this person. Keep every word of the template
-except the placeholders:
-- {{Name}} = their first name.
-- {{offer}} = a few words naming what they sell, from their headline/about (e.g. "AI cohort for managers",
-  "leadership coaching program"). Natural, lowercase where it reads better.
-The whole note must be at most {max_chars} characters including spaces; if it is too long, shorten the offer words.
+exactly; only replace what is still in curly braces:
+- {{topic}} = what their course / program / coaching is about, in a few words from their headline or about
+  (e.g. "AI cohort for managers", "leadership coaching", "Maven course on product strategy").
+The whole note must be at most {max_chars} characters including spaces; if it is too long, shorten the topic words.
 
 Template:
 {template}
@@ -210,10 +209,14 @@ Classify their LATEST message:
 - other: anything else.
 
 Write `reply`:
-- answered: template B. Replace [one line about their answer] with ONE short, natural sentence reacting to what
-  they said, {{Name}} with their first name and {{topic}} with what their course/program teaches (a few words,
-  e.g. "AI for managers"). Keep every other word of the template exactly.
-- wants_video: template C exactly (the video file is attached automatically).
+- answered: template B. Keep every word of the template exactly; replace only what is in curly braces:
+  {{1 line about their answer}} = ONE short, natural sentence reacting to what they said, without a final period
+  (the template adds it), e.g. "Referrals are the best kind of students"; {{topic}} = what their course/program
+  teaches, a few words (e.g. "AI for managers").
+- wants_video: template C (the video file is attached automatically). Keep every word exactly; replace only:
+  {{program}} = their course/program/coaching (e.g. "AI cohort for managers"); {{topic}} = its subject in a few
+  words; {{what they use now}} = how they get students/clients today, from their answer (e.g. "referrals",
+  "Instagram and your newsletter"; if unknown: "current marketing").
 - question / other: answer in 1-2 short, friendly sentences in simple English, using only facts from the client
   profile and the templates, then ask again: "{next_question}"
 - yes / no / asked_if_ai: empty reply (the client takes over or the bot stops).

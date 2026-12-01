@@ -244,9 +244,16 @@ class FakeBrain:
         return ReplyDecision(intent="question", reply="Thanks for replying! What made you curious about this?",
                              include_checkout_link=False, needs_human=False, human_reason="")
 
+    @staticmethod
+    def _fill(template: str) -> str:
+        import re
+        words = {"topic": "AI for managers", "program": "AI cohort", "what they use now": "referrals",
+                 "1 line about their answer": "Referrals are great"}
+        return re.sub(r"\{([^{}]+)\}", lambda m: words.get(m.group(1).strip(), "your course"), template)
+
     def write_script_note(self, client, lead, template, feedback=""):
         first = (lead.name or "there").split()[0]
-        return template.replace("{Name}", first).replace("{offer}", "course")[:200]
+        return self._fill(template.replace("{Name}", first))[:200]
 
     def decide_script(self, client, lead, step_context, next_question, templates, feedback=""):
         last_in = next((m.text for m in reversed(lead.messages) if m.direction == "in"), "").lower()
@@ -261,11 +268,10 @@ class FakeBrain:
         if any(w in last_in for w in ("not interested", "no thanks", "not for me")):
             return d("no")
         if any(w in last_in for w in ("send it", "sure", "yes", "ok")):
-            return d("wants_video", templates["C"])
+            return d("wants_video", self._fill(templates["C"]))
         if "?" in last_in:
             return d("question", f"Good one. It runs from your own LinkedIn. {next_question[0].upper()}{next_question[1:]}")
-        return d("answered", templates["B"].replace("[one line about their answer]", "Referrals are great.")
-                 .replace("{Name}", first).replace("{topic}", "your topic"))
+        return d("answered", self._fill(templates["B"].replace("{Name}", first)))
 
     def sample_leads(self, client, count):
         return [SampleLead(name="Maria Lopez", headline="Founder, AI Skills Academy | Cohort courses for managers",

@@ -5,9 +5,7 @@
       "id": 1,
       "active": true,
       "unipile_account_id": "acc_01m8m6fpsxe8qrskxx3817nayw",
-      "script": {
-        "video_with_first_dm": true
-      },
+      "script": {},
       "flow": "script",
       "timezone": "Europe/Bucharest",
       "daily_invite_cap": 20,
@@ -18,7 +16,8 @@
       "extra_rules": "Follow the fixed script. Never send links (no payment links). Never promise anything that is not written in the script. Never claim results or testimonials. If they say yes, want a spot or ask about the price, the founder closes them personally.",
       "demo_video_url": "media/AI_Closer_Demo_v1.mp4",
       "lead_mode": "sellers",
-      "target_locations": "United States, United Kingdom"
+      "target_locations": "United States, United Kingdom",
+      "warmup_days": 0
     }
   ]
 }

@@ -55,6 +55,7 @@ def build_client_report(client_id: int, out_path: str, sample_count: int = 3) ->
                                  .order_by(Lead.last_inbound_at.desc()).limit(3)).scalars().all()
 
         warm = safety.warmup_day(client)
+        wdays = safety.warmup_length(client)
         caps = f"{safety.invite_cap(client)} invitations + {safety.message_cap(client)} messages per day"
         mode = "Test mode - nothing is sent yet" if s.dry_run else "Live - the AI is sending messages"
         li_ok = bool(client.unipile_account_id) and client.linkedin_status != "disconnected"
@@ -125,7 +126,7 @@ ol{{background:#fff;border:1px solid #E6E8EE;border-radius:16px;padding:18px 18p
 <span class="chip {'ok' if li_ok else 'warn'}">LinkedIn: {'connected' if li_ok else 'not connected'}</span>
 <span class="chip {'ok' if client.ghl_token else 'warn'}">CRM (GoHighLevel): {'connected' if client.ghl_token else 'not connected'}</span>
 <span class="chip {'warn' if s.dry_run else 'ok'}">{e(mode)}</span>
-<span class="chip">Safe limits: {e(caps)}{f' (warm-up day {warm}/{s.warmup_days})' if warm is not None and warm < s.warmup_days else ''}</span>
+<span class="chip">Safe limits: {e(caps)}{f' (warm-up day {warm}/{wdays})' if warm is not None and warm < wdays else ''}</span>
 </div>
 <div class="stats">
 {stat(checked, "LinkedIn profiles checked by the AI")}{stat(qualified, "good-fit leads selected")}

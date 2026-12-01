@@ -8,7 +8,6 @@ from closer import alerts, cli, safety
 from closer.db import session_scope, utcnow
 from closer.engine import Engine, InboundMessage
 from closer.models import Client, Lead, Message
-from closer.script import DEFAULT_SCRIPT
 from tests.conftest import FakeCRM
 from tests.test_lead_finding import FakeLinkedIn
 
@@ -56,7 +55,8 @@ def test_whole_script_with_a_test_lead(script_client):
 
     # Day 1 note (already connected test profile -> sent as a chat message)
     result = engine.contact_test_lead(lead_id)
-    assert result.startswith("sent (message): Hi Muhammad, saw your course. Quick question")
+    assert result.startswith("sent (message): Hi Muhammad, saw your AI for managers. Quick question: where do most "
+                             "of your students come from right now?")
     # A (no 2-day wait in the test)
     assert engine.script_next_now(lead_id).startswith("sent step A: Thanks for connecting, Muhammad.")
     assert engine.script_next_now(lead_id).startswith("nothing timed")
@@ -64,7 +64,8 @@ def test_whole_script_with_a_test_lead(script_client):
     # They answer the question -> B
     li.say("Mostly referrals and a bit of LinkedIn")
     lines = engine.check_test_replies(lead_id)
-    assert lines[-1].startswith("AI answered (answered): Makes sense. Referrals are great. That's why I built")
+    assert lines[-1].startswith("AI answered (answered): Referrals are great. The catch is it only grows as fast as "
+                                "your current students talk. That's why I built")
     assert "Can I send you a 50-sec video" in lines[-1] and "http" not in lines[-1]
 
     # Off-script question -> short answer + back to the video question, step stays B
@@ -118,7 +119,10 @@ def test_no_stops_for_good(script_client):
     before = len(li.sent)
     li.say("Thanks, but not interested")
     engine.check_test_replies(lead_id)
-    assert len(li.sent) == before and "no" in tags()
+    assert li.sent[before:] == [("message", "chat-ACoT", "Thank you, Muhammad. All the best!")] and "no" in tags()
+    li.say("ok bye")
+    engine.check_test_replies(lead_id)
+    assert len(li.sent) == before + 1  # nothing after the goodbye
     with session_scope() as s:
         assert s.get(Lead, lead_id).status == "lost"
 
@@ -140,7 +144,7 @@ def test_real_lead_invite_accept_then_a_after_two_days(script_client):
     engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
     lead_id = new_lead(script_client)
     assert engine.send_outreach(script_client, pace=False) == 1
-    assert li.sent[-1][0] == "invite" and li.sent[-1][2].startswith("Hi Muhammad, saw your course.")
+    assert li.sent[-1][0] == "invite" and li.sent[-1][2].startswith("Hi Muhammad, saw your AI for managers.")
     assert "invited" in tags()
     with session_scope() as s:
         assert s.get(Lead, lead_id).script_step == "note"
@@ -151,7 +155,8 @@ def test_real_lead_invite_accept_then_a_after_two_days(script_client):
     with session_scope() as s:
         s.get(Lead, lead_id).connected_at = utcnow() - timedelta(days=2, hours=1)
     assert engine.run_followups(script_client)["followups"] == 1
-    assert li.sent[-1][2] == DEFAULT_SCRIPT["A"].replace("{Name}", "Muhammad")
+    assert li.sent[-1][2] == ("Thanks for connecting, Muhammad. Quick question: where do most of your students "
+                              "come from right now?")
     assert engine.run_followups(script_client)["followups"] == 0  # A only once
 
 
@@ -173,7 +178,7 @@ def test_inbound_reply_on_server_answers_with_b(script_client):
                                                     text="From my newsletter mostly", message_id="x1"))
     assert lid == lead_id
     assert engine.respond_to_lead(lid, mid, delay=False) == "replied:answered"
-    assert li.sent[-1][2].startswith("Makes sense.")
+    assert li.sent[-1][2].startswith("Referrals are great. The catch is it only grows as fast as your current students")
 
 
 def test_weekly_invite_cap_of_100(script_client):
@@ -344,7 +349,7 @@ def test_video_with_first_dm_option(script_client):
     lid, mid = engine.handle_inbound(InboundMessage(account_id="acc-1", chat_id="chat-ACoT", sender_provider_id="ACoT",
                                                     text="Interesting, does it work for coaches too?", message_id="q1"))
     assert engine.respond_to_lead(lid, mid, delay=False) == "replied:question"
-    assert "could something like this help fill your course" in li.sent[-1][2].lower()
+    assert "want me to hold one of the 10 spots for you?" in li.sent[-1][2].lower()
     assert li.files == ["AI_Closer_Demo_v1.mp4"]  # the video is not sent twice
 
 
@@ -354,3 +359,47 @@ def test_video_option_is_off_by_default(script_client):
     new_lead(script_client, status="invited", is_connected=True)
     engine.send_outreach(script_client, pace=False)
     assert getattr(li, "files", []) == []
+
+
+def test_coaches_get_clients_and_coaches_never_both(script_client):
+    from closer import script
+    coach = Lead(name="Ana Lee", headline="Executive coach for new managers")
+    creator = Lead(name="Tom Ray", headline="Instructor - AI cohort on Maven")
+    assert script.audience(coach) == ("clients", "coaches")
+    assert script.audience(creator) == ("students", "course creators")
+    note = script.prefill(script.DEFAULT_SCRIPT["note"], coach)
+    assert "{" not in note.replace("{topic}", "")
+    assert "your clients come from" in note and "brings coaches new clients" in note
+    assert "students" not in note and "course creators" not in note
+    a = script.fill_name(script.DEFAULT_SCRIPT["A"], creator)
+    assert a == "Thanks for connecting, Tom. Quick question: where do most of your students come from right now?"
+
+
+def test_client_message_order_texts(script_client):
+    from closer import script
+    t = script.DEFAULT_SCRIPT
+    assert t["D"] == "Hey {Name}, did you get a chance to watch it? Curious what you think."
+    assert t["no"] == "Thank you, {Name}. All the best!"
+    assert t["B"].startswith("{1 line about their answer}. The catch is it only grows as fast as your current")
+    assert "locked for life, and I handle the whole setup. Want me to hold one for you?" in t["C"]
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    assert len(li.sent[-1][2]) <= 200  # the note fits LinkedIn's limit
+    li.say("Mostly referrals")
+    engine.check_test_replies(lead_id)
+    li.say("sure, send it")
+    out = engine.check_test_replies(lead_id)[-1]
+    assert "For your AI cohort, it would find people" in out and "alongside your referrals" in out
+    assert li.files == ["AI_Closer_Demo_v1.mp4"]
+
+
+def test_client_warmup_days_zero_gives_the_full_limit_now(script_client):
+    from closer import safety
+    with session_scope() as s:
+        c = s.get(Client, script_client)
+        c.daily_invite_cap, c.linkedin_connected_at = 20, utcnow()  # connected today
+        assert safety.invite_cap(c) < 20 or safety.warmup_length(c) == 0  # global warm-up would start low
+        c.warmup_days = 0
+        assert safety.invite_cap(c) == 20

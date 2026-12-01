@@ -634,8 +634,8 @@ def _status() -> int:
             if not c.unipile_account_id:
                 li = "not connected"
             warm = safety.warmup_day(c)
-            warm_txt = "" if warm is None else (f" (warm-up day {warm}/{get_settings().warmup_days})"
-                                                if warm < get_settings().warmup_days else "")
+            wdays = safety.warmup_length(c)
+            warm_txt = "" if warm is None else (f" (warm-up day {warm}/{wdays})" if warm < wdays else "")
             print(f"[{c.id}] {c.name}  -  {'ACTIVE' if c.active else 'inactive'}")
             print(f"     LinkedIn:   {li}")
             print(f"     GHL:        {'connected' if c.ghl_token and c.ghl_location_id else 'not connected'}"
@@ -656,10 +656,10 @@ def _status() -> int:
                                "new requests go out Mon-Fri 8:00-19:00)")
             if safety.remaining_invites(s, c) <= 0:
                 reasons.append("today's/this week's invitation limit is reached")
-            if warm is not None and warm < get_settings().warmup_days:
+            if warm is not None and warm < wdays:
                 reasons.append(f"warm-up: today's limit is {safety.invite_cap(c)} invites, rising to "
                                f"{c.daily_invite_cap or get_settings().daily_invite_cap} by day "
-                               f"{get_settings().warmup_days} (Railway Variables: WARMUP_DAYS=0 for the full limit now)")
+                               f"{wdays} (config/clients.json \"warmup_days\": 0 for the full limit now)")
             if waiting < safety.invite_cap(c):
                 reasons.append(f"only {waiting} new leads waiting (python -m closer.cli run find_leads {c.id})")
             last = (c.search_state or {}).get("last_search")

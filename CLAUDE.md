@@ -44,10 +44,12 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 136 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 139 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
-  (the client's fixed script in `closer/script.py`: note -> A -> B -> C video -> D, YES = stop + alert owner,
-  NO = stop, no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
+  (the client's fixed script in `closer/script.py`, DCL's Dec 2026 message order: note -> A -> B -> C video -> D;
+  code fills {Name} + students/clients + course creators/coaches by audience, Claude fills topic/program/what
+  they use now/B's first line; YES = stop + alert owner, NO/STOP = "Thank you, {Name}. All the best!" then never
+  again (a closed lead writing again stays silent), no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
   weekly invite cap 100; accepted invitations are also detected every 30 min via `engine.check_accepted`
   (List Relations), so the first DM goes out without the webhook). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md); its demo video ships
   with the code in `media/AI_Closer_Demo_v1.mp4` (`demo_video_url` may be a URL or a path relative to the repo).
@@ -71,7 +73,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - `examples/dcl_client.json` = DCL as its own client #1 (the AI sells DCL AI Closer to course creators).
 - ✅ **Client settings as code:** `config/clients.json` is applied to the database on every server start
   (`closer/client_config.py`, only when an entry changed). DCL's live settings (Unipile account, US/UK, 20/day,
-  script, video with first DM) live there: edit + push to main = applied on Railway, no laptop needed.
+  script, `warmup_days`: 0 = full daily limit now) live there: edit + push to main = applied on Railway.
 - Lead modes (`Client.lead_mode`): `engaged` (default: commenters/likers of topic posts = buyers showing interest)
   and `sellers` (the buyers sell themselves, e.g. course creators: profile searches first, post authors only, interest
   scored from their active offer). DCL uses `sellers`. `Client.target_locations` (e.g. "United States, United
