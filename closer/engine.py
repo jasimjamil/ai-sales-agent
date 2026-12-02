@@ -1271,6 +1271,33 @@ class Engine:
             how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
             return f"sent (message + {how}): {text}"
 
+    def send_own_message(self, lead_id: int, text: str) -> str:
+        """The owner's own words, sent exactly as written to the lead on LinkedIn (from the client's account).
+        The AI stays on for this lead and treats the message as part of the conversation."""
+        text = (text or "").strip()
+        if not text:
+            return "empty message - nothing sent"
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead:
+                return "lead not found"
+            if lead.status in (LOST, OPTED_OUT):
+                return (f"not sent: this lead is '{lead.status}' (said no / stop). If that was a mistake: "
+                        f"python -m closer.cli reopen {lead.id}")
+            client = lead.client
+            if lead.channel == "linkedin" and not lead.chat_id and not lead.is_connected:
+                return "not sent: you are not connected with this person on LinkedIn yet"
+            try:
+                self._send_chat(client, lead, text)
+            except LinkedInError as e:
+                self._note_li_error(client, e)
+                return f"failed: {e}"
+            self._record(session, lead, "out", "reply", text)
+            lead.needs_reply = False  # answered - the AI won't answer the same message again
+            lead.first_contact_at = lead.first_contact_at or utcnow()
+            safe(self.crm_factory(client).add_note, lead, f"Owner sent (through the agent):\n{text}")
+            return f"sent to {lead.name}: {text}"
+
     def preview_reply(self, lead_id: int) -> str:
         """What the AI would answer this lead right now (their newest LinkedIn messages included). Nothing is sent
         or saved. The real answer is written again when it is sent, so the words can differ slightly."""

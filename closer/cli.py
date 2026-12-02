@@ -89,6 +89,9 @@ def main(argv=None):
     sn.add_argument("--count", type=int, default=25, help="max requests + DMs in this run (caps still apply)")
     sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
                    ).add_argument("lead_id", type=int)
+    sm = sub.add_parser("send-message", help="send your own text to a lead on LinkedIn, exactly as written")
+    sm.add_argument("lead_id", type=int)
+    sm.add_argument("--text", required=True, help="the message, in quotes")
     sub.add_parser("preview-reply", help="show what the AI would answer this lead now (nothing is sent)"
                    ).add_argument("lead_id", type=int)
     sub.add_parser("reopen", help="undo a wrong 'no': the conversation continues, the AI answers their last message"
@@ -229,6 +232,10 @@ def main(argv=None):
         return _send_now(args.client_id, args.count)
     elif args.cmd == "test-alert":
         result = Engine().send_test_alert(args.lead_id)
+        print(result)
+        return 0 if result.startswith("sent") else 1
+    elif args.cmd == "send-message":
+        result = Engine().send_own_message(args.lead_id, args.text)
         print(result)
         return 0 if result.startswith("sent") else 1
     elif args.cmd == "preview-reply":

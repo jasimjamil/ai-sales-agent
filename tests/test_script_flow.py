@@ -512,3 +512,16 @@ def test_preview_reply_sends_and_saves_nothing(script_client):
     assert len(li.sent) == sent_before  # nothing sent
     with session_scope() as s:
         assert [m.direction for m in s.get(Lead, lead_id).messages] == ["out"]  # nothing saved
+
+
+def test_send_own_message_exactly_as_written(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True, chat_id="chat-ACoT")
+    text = "Glad you liked it! Want me to hold one of the 10 spots for you?"
+    assert engine.send_own_message(lead_id, text) == f"sent to Muhammad J.: {text}"
+    assert li.sent[-1] == ("message", "chat-ACoT", text)
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        lead.status = "lost"
+    assert engine.send_own_message(lead_id, "hi").startswith("not sent")
