@@ -77,6 +77,6 @@ def notify(key: str, subject: str, text: str, client_email: str = "", every_hour
         return False
     send_email([get_settings().alert_email], subject, text)
     send_whatsapp(f"*{subject}*\n{text}")
-    if client_email:
+    if client_email and client_email.strip().lower() != (get_settings().alert_email or "").strip().lower():
         send_email([client_email], subject, text)  # separate email, so clients never see DCL's address list
     return True

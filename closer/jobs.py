@@ -1,6 +1,7 @@
 """Scheduled jobs - the agent's daily routine.
 
     every 5 min   answer any queued replies (quiet hours, retries)
+    every 5 min   read new LinkedIn replies (also without the webhook) -> AI answers, owner gets an email
     every 30 min  notice accepted connection requests (works without the webhook)
     every 15 min  send connection requests / first messages (spread through the day, or within
                   OUTREACH_HOURS hours after work starts)
@@ -91,6 +92,8 @@ def build_scheduler(engine: Engine | None = None) -> BackgroundScheduler:
     engine = engine or Engine()
     sched = BackgroundScheduler(timezone="UTC", job_defaults={"coalesce": True, "max_instances": 1})
     sched.add_job(engine.process_pending_replies, "interval", minutes=5, id="pending_replies")
+    # New replies on LinkedIn (works without the Unipile webhook): answer them + email the owner
+    sched.add_job(_for_each_client, "interval", minutes=5, args=[engine, "check_replies"], id="check_replies")
     # Accepted invitations, also without the Unipile webhook (one API call per client)
     sched.add_job(_for_each_client, "cron", minute="3,33", args=[engine, "check_accepted"], id="check_accepted")
     sched.add_job(scheduled_outreach, "cron", minute="7,22,37,52", args=[engine], id="outreach")

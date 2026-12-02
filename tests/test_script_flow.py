@@ -100,8 +100,8 @@ def test_yes_stops_the_bot_and_alerts_the_owner(script_client, monkeypatch):
     li.say("Looks good, can you hold a spot for me?")
     engine.check_test_replies(lead_id)
     assert len(li.sent) == before  # the AI does not answer - the owner closes
-    assert sent_alerts and sent_alerts[0][0].startswith("YES from Muhammad J.")
-    assert sent_alerts[0][1] == "owner@example.com" and "hold a spot" in sent_alerts[0][2]
+    assert [a[0] for a in sent_alerts] == ["New LinkedIn reply from Muhammad J.", "YES from Muhammad J. - close now"]
+    assert sent_alerts[1][1] == "owner@example.com" and "hold a spot" in sent_alerts[1][2]
     assert "yes" in tags()
     with session_scope() as s:
         lead = s.get(Lead, lead_id)
@@ -403,3 +403,35 @@ def test_client_warmup_days_zero_gives_the_full_limit_now(script_client):
         assert safety.invite_cap(c) < 20 or safety.warmup_length(c) == 0  # global warm-up would start low
         c.warmup_days = 0
         assert safety.invite_cap(c) == 20
+
+
+def test_server_reads_new_replies_without_webhook_and_emails_the_owner(script_client, monkeypatch):
+    sent_alerts = []
+    monkeypatch.setattr(alerts, "notify", lambda key, subject, text, client_email="", every_hours=6:
+                        sent_alerts.append((subject, client_email, text)) or True)
+
+    class Inbox(ChatLinkedIn):
+        def recent_chats(self, account_id, limit=30):
+            return [{"id": "chat-ACoT", "user_id": "ACoT", "last_message_at": "", "last_from_me": False},
+                    {"id": "chat-friend", "user_id": "ACoFriend", "last_message_at": "", "last_from_me": False},
+                    {"id": "chat-x", "user_id": "ACoX", "last_message_at": "", "last_from_me": True}]
+
+    li = Inbox()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, status="contacted", is_connected=True, chat_id="chat-ACoT", script_step="A")
+    li.say("Mostly from my newsletter")
+    assert engine.check_replies(script_client) == 1
+    assert li.sent[-1][2].startswith("Referrals are great. The catch is")  # the AI answered (step B)
+    assert sent_alerts[0][0] == "New LinkedIn reply from Muhammad J." and "Mostly from my newsletter" in sent_alerts[0][2]
+    assert engine.check_replies(script_client) == 0  # nothing new: no second answer, no second email
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).script_step == "B"
+
+
+def test_reply_email_not_sent_twice_to_the_same_address(monkeypatch):
+    from closer.config import get_settings
+    emails = []
+    monkeypatch.setattr(alerts, "send_email", lambda to, subject, text: emails.append(to) or True)
+    monkeypatch.setattr(get_settings(), "alert_email", "Owner@Example.com")
+    alerts.notify("k-1", "s", "t", client_email="owner@example.com", every_hours=0)
+    assert emails == [["Owner@Example.com"]]

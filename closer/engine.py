@@ -820,6 +820,10 @@ class Engine:
             if not lead.chat_id:
                 return ["no LinkedIn chat yet - run test-send first"]
             account_id, chat_id = lead.client.unipile_account_id, lead.chat_id
+        return self._read_chat(lead_id, account_id, chat_id, delay=delay)
+
+    def _read_chat(self, lead_id: int, account_id: str, chat_id: str, delay: bool = True) -> list[str]:
+        """Save the lead's new messages from a LinkedIn chat and let the AI answer the latest one."""
         try:
             messages = self.li.chat_messages(account_id, chat_id)
         except LinkedInError as e:
@@ -850,6 +854,45 @@ class Engine:
             else:
                 out.append(f"AI did not send an answer: {result} (see the notes on the contact in GHL)")
         return out
+
+    def check_replies(self, client_id: int) -> int:
+        """Every 5 min: read the newest LinkedIn chats and answer leads who wrote, so replies are handled (and the
+        owner is emailed) even without the Unipile webhook. One API call, plus one per chat with a new message."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client or not client.active or not self.linkedin_ready(client):
+                return 0
+            account_id = client.unipile_account_id
+        try:
+            chats = self.li.recent_chats(account_id)
+        except LinkedInError as e:
+            with session_scope() as session:
+                self._note_li_error(session.get(Client, client_id), e)
+            log.warning("Could not read LinkedIn chats for client %s: %s", client_id, e)
+            return 0
+        handled = 0
+        for chat in chats:
+            if chat["last_from_me"] or not chat["id"]:
+                continue
+            with session_scope() as session:
+                lead = session.execute(select(Lead).where(Lead.client_id == client_id, Lead.chat_id == chat["id"])
+                                       ).scalars().first()
+                if lead is None and chat["user_id"]:
+                    lead = session.execute(select(Lead).where(Lead.client_id == client_id,
+                                                              Lead.provider_id == chat["user_id"])).scalars().first()
+                if lead is None:
+                    continue  # the owner's normal LinkedIn conversations - not ours
+                newest = _parse_time(chat["last_message_at"])
+                known = max([t for t in (lead.last_inbound_at, lead.last_outbound_at) if t] or [None]) \
+                    if (lead.last_inbound_at or lead.last_outbound_at) else None
+                if newest and known and newest <= known:
+                    continue  # nothing new since we last looked
+                lead_id = lead.id
+            lines = self._read_chat(lead_id, account_id, chat["id"])
+            handled += sum(1 for x in lines if x.startswith("They wrote"))
+        if handled:
+            log.info("check_replies client=%s: %s new message(s)", client_id, handled)
+        return handled
 
     def reset_test_lead(self, lead_id: int) -> list[str]:
         """Start a live test again: delete the AI's messages from the LinkedIn chat (where LinkedIn still allows
@@ -1226,7 +1269,16 @@ class Engine:
 
     # ---------------------------------------------------------------- 3. replies
     def handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:
-        """Save an incoming LinkedIn message. Returns (lead_id, message_id) if the AI should answer."""
+        """Save an incoming LinkedIn message. Returns (lead_id, message_id) if the AI should answer.
+        Every real reply also emails the owner (ALERT_EMAIL) and the client."""
+        try:
+            return self._handle_inbound(msg)
+        finally:
+            pending, self.__dict__["_pending_alerts"] = self.__dict__.get("_pending_alerts", []), []
+            for key, subject, text, client_email in pending:
+                alerts.notify(key, subject, text, client_email=client_email, every_hours=0)
+
+    def _handle_inbound(self, msg: InboundMessage) -> tuple[int | None, int | None]:
         with session_scope() as session:
             client = session.execute(
                 select(Client).where(Client.unipile_account_id == msg.account_id)
@@ -1303,6 +1355,12 @@ class Engine:
             lead.warm_nudges = 0
             self._set_status(session, lead, REPLIED, crm)
             safe(crm.add_note, lead, f"{lead.name} replied:\n{msg.text}")
+            # Email/WhatsApp the owner - sent after this database transaction is saved (see handle_inbound)
+            self.__dict__.setdefault("_pending_alerts", []).append((
+                f"reply-{lead.id}-{saved.id}", f"New LinkedIn reply from {lead.name}",
+                f"{lead.name} ({lead.headline or 'no headline'}) replied on LinkedIn:\n\n\"{msg.text}\"\n\n"
+                f"Profile: {lead.profile_url or '-'}\nThe AI handles the conversation; you get another alert if "
+                "they say YES. Full conversation: GoHighLevel > this contact > Notes.", client.email))
             if first_reply and script.is_script(client):
                 safe(crm.add_tags, lead, [script.TAGS["answered"]])
 

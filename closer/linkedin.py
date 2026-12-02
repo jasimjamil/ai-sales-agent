@@ -341,6 +341,18 @@ class UnipileClient:
         else:
             self._request("POST", path, json={"text": text})
 
+    def recent_chats(self, account_id: str, limit: int = 30) -> list[dict]:
+        """The account's chats, newest message first: {id, user_id, last_message_at, last_from_me}."""
+        if not self.configured:
+            return []
+        out = []
+        for c in _items(self._request("GET", f"/{account_id}/chats", params={"limit": limit})):
+            last = c.get("last_message") if isinstance(c.get("last_message"), dict) else {}
+            out.append({"id": c.get("id", ""), "user_id": c.get("user_id") or "",
+                        "last_message_at": c.get("last_message_timestamp") or c.get("updated_at") or "",
+                        "last_from_me": bool(last.get("is_sender"))})
+        return out
+
     def chat_messages(self, account_id: str, chat_id: str, limit: int = 20) -> list[dict]:
         """Latest messages of a chat, newest first: {id, text, sender_id, is_sender, is_event, timestamp}."""
         if not self.configured or not chat_id:

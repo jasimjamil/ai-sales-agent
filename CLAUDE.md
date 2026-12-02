@@ -44,14 +44,16 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 139 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 141 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`, DCL's Dec 2026 message order: note -> A -> B -> C video -> D;
   code fills {Name} + students/clients + course creators/coaches by audience, Claude fills topic/program/what
   they use now/B's first line; YES = stop + alert owner, NO/STOP = "Thank you, {Name}. All the best!" then never
   again (a closed lead writing again stays silent), no links, WhatsApp alerts to the owner via CallMeBot (`alerts.send_whatsapp`), GHL tags invited/accepted/answered/video-sent/yes/no, daily report 20:00 local,
   weekly invite cap 100; accepted invitations are also detected every 30 min via `engine.check_accepted`
-  (List Relations), so the first DM goes out without the webhook). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md); its demo video ships
+  (List Relations), so the first DM goes out without the webhook; new replies are read every 5 min via
+  `engine.check_replies` (List Chats, then the chat's messages only when something new arrived), and every real
+  reply emails the owner (`ALERT_EMAIL`) and the client). DCL (client 1) uses `script` (`examples/dcl_script_update.json`, see docs/BUSINESS.md); its demo video ships
   with the code in `media/AI_Closer_Demo_v2.mp4` (`demo_video_url` may be a URL or a path relative to the repo).
   Option `Client.script = {"video_with_first_dm": true}`: the video goes with step A (then the lead continues from
   the after-video step). Test with `test-send`, `test-reply`, `test-next` (plays A/D without waiting), `test-video`, `test-alert` (YES alert email/WhatsApp), `daily-report`.
