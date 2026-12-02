@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 144 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 143 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`, DCL's Dec 2026 message order: note -> A -> B -> C video -> D;
   code fills {Name} + students/clients + course creators/coaches by audience, Claude fills topic/program/what
