@@ -90,7 +90,8 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
   (redirect back to `/linkedin-connected?account_id=&state=<client.public_token>`), webhook endpoint with
   `message.new`, `relation.new`, `account.*` events (`closer.cli unipile-webhook` registers it).
   Verified live: people/post search, comments/reactions, profiles, invitations, chat start + messages,
-  chat message list. Not yet verified live: webhooks (needs a Service Key), file attachments (multipart format).
+  chat message list, video attachments (multipart; plays inside the LinkedIn chat). Not yet verified live: webhooks
+  (needs a Service Key).
 - ✅ **Deployed on Railway** (app + Postgres, 1 replica, auto-deploys on push to `main`), public URL
   `https://ai-sales-agent-production-ce351caf.up.railway.app` (`/health` OK, `DRY_RUN=true`). Planned custom
   domain: `go.dclgo.com`. The owner runs `closer.cli` from their Mac against Railway's `DATABASE_PUBLIC_URL`;
