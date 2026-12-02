@@ -222,7 +222,7 @@ def test_send_test_video_right_away(script_client):
     li = FakeLinkedIn()
     engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
     lead_id = new_lead(script_client, is_test=True, is_connected=True)
-    assert engine.send_test_video(lead_id).startswith("sent (message + video AI_Closer_Demo_v2.mp4): Here it is.")
+    assert engine.send_test_video(lead_id).startswith("sent (message + video AI_Closer_Demo_v2.mp4): Here it is")
     assert li.files == ["AI_Closer_Demo_v2.mp4"] and "video-sent" in tags()
     with session_scope() as s:
         assert s.get(Lead, lead_id).script_step == "C"
