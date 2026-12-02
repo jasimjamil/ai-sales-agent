@@ -263,7 +263,8 @@ class FakeBrain:
             return ScriptDecision(intent=intent, reply=reply, needs_human=False, human_reason="")
         if any(w in last_in for w in ("bot", " ai?", "robot", "automated")):
             return ScriptDecision(intent="asked_if_ai", reply="", needs_human=True, human_reason="Asked if this is AI")
-        if any(w in last_in for w in ("hold", "price", "how much", "sign me up", "i'm in", "want it")):
+        if any(w in last_in for w in ("hold", "price", "how much", "sign me up", "i'm in", "want it", "email",
+                                      "phone", "call")):
             return d("yes")
         if any(w in last_in for w in ("not interested", "no thanks", "not for me")):
             return d("no")

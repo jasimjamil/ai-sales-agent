@@ -525,3 +525,19 @@ def test_send_own_message_exactly_as_written(script_client):
         lead = s.get(Lead, lead_id)
         lead.status = "lost"
     assert engine.send_own_message(lead_id, "hi").startswith("not sent")
+
+
+def test_asking_for_the_owners_email_hands_over_like_yes(script_client, monkeypatch):
+    from closer import prompts
+    assert "ask\n  for the owner's contact (email, phone number, a call or a meeting)" in prompts.SCRIPT_REPLY_TASK
+    alerts_sent = []
+    monkeypatch.setattr(alerts, "notify", lambda key, subject, text, client_email="", every_hours=6:
+                        alerts_sent.append(subject) or True)
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    before = len(li.sent)
+    li.say("okay alright Alin, can u send me u email")
+    engine.check_test_replies(lead_id)
+    assert len(li.sent) == before and "YES from Muhammad J. - close now" in alerts_sent
