@@ -201,7 +201,9 @@ SCRIPT_REPLY_TASK = """You follow the client's fixed message script. Where we ar
 
 Classify their LATEST message:
 - yes: they want it, ask to hold/reserve a spot, ask the price or how to start/join/pay, or say they're in.
-- no: not interested, no thanks, not for me, stop.
+- no: they clearly decline: "not interested", "no thanks", "not for me", "stop", "I'll pass", "we don't need it".
+  Friendly or positive messages are NEVER "no": "thanks", "ok", "interesting", "looks good", "I'll check it out",
+  "nice video" -> these are "other" (or "yes" if they ask for a spot / the price).
 - asked_if_ai: they sincerely ask if this is a bot, AI or automated.
 - wants_video: they agree to see the video (yes, sure, send it, ok, go ahead).
 - answered: they answered where their students/clients come from (or how they get them).

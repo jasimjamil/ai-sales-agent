@@ -91,6 +91,15 @@ class InboundMessage:
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
+# A reply only counts as "no" when it really declines (guards against the AI reading "ok thanks" as a polite no,
+# which would end a warm conversation with the goodbye line)
+_DECLINE_RE = re.compile(r"\b(no|not|nope|nah|don'?t|do not|stop|pass|never|unsubscribe|remove me|no thanks|"
+                         r"no need|already have|busy)\b", re.IGNORECASE)
+
+
+def _last_inbound(lead: "Lead") -> str:
+    return next((m.text for m in reversed(lead.messages) if m.direction == "in" and m.text), "")
+
 
 def _parse_time(value) -> datetime | None:
     """Unipile ISO timestamp -> naive UTC datetime (like utcnow()); None if missing/unreadable."""
@@ -1049,6 +1058,12 @@ class Engine:
         try:
             for _ in range(2):
                 decision = self.brain.decide_script(client, lead, context, question, tpl, feedback=feedback)
+                if decision.intent == "no" and not _DECLINE_RE.search(_last_inbound(lead)):
+                    feedback = ("They did not decline - there is no 'no', 'not', 'don't', 'stop' or 'pass' in their "
+                                "message. Friendly replies like 'thanks', 'interesting', 'I'll check it' are 'other': "
+                                f"answer briefly and ask: {question}")
+                    problems = [feedback]
+                    continue
                 if decision.intent in not_now:
                     feedback = (f"'{decision.intent}' is not possible at this point ({context}) - classify the "
                                 f"message again; if it is not yes/no, answer briefly and ask: {question}")
@@ -1072,6 +1087,10 @@ class Engine:
             return "escalated_error"
 
         intent = decision.intent
+        if intent == "no" and not _DECLINE_RE.search(_last_inbound(lead)):
+            # The AI insisted on "no" for a message without any declining word: let the owner decide.
+            self._hold_for_human(lead, crm, "", "the AI read this as a 'no', but they did not decline", "reply")
+            return "held_unclear_no"
         if intent == "yes":
             return self._script_yes(session, client, lead, crm)
         if intent == "no":
@@ -1251,6 +1270,25 @@ class Engine:
                     f"sent (video only, {files[0][0]})"
             how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
             return f"sent (message + {how}): {text}"
+
+    def reopen_lead(self, lead_id: int) -> str:
+        """Undo a wrong 'no' / closed status: the conversation continues and the AI answers their last message."""
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead:
+                return "lead not found"
+            if lead.status not in (LOST, OPTED_OUT):
+                return f"lead is '{lead.status}', nothing to reopen"
+            crm = self.crm_factory(lead.client)
+            lead.paused = lead.needs_human = False
+            self._set_status(session, lead, REPLIED, crm, force=True)
+            lead.needs_reply = lead.last_inbound_at is not None
+            safe(crm.add_note, lead, "Conversation reopened by the owner - the AI continues.")
+            last_in = session.execute(select(func.max(Message.id)).where(
+                Message.lead_id == lead.id, Message.direction == "in")).scalar_one()
+        if not last_in:
+            return "reopened (no message from them yet)"
+        return f"reopened - AI: {self.respond_to_lead(lead_id, last_in, delay=False)}"
 
     def script_next_now(self, lead_id: int) -> str:
         """Test helper: play the next timed step (A or D) for a test lead now, without waiting 2-3 days."""

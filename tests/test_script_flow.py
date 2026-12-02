@@ -457,3 +457,43 @@ def test_test_video_only(script_client):
     lead_id = new_lead(script_client, is_test=True, is_connected=True)
     assert engine.send_test_video(lead_id, video_only=True) == "sent (video only, AI_Closer_Demo_v2.mp4)"
     assert li.sent[-1][2] == "" and li.files == ["AI_Closer_Demo_v2.mp4"]
+
+
+def test_friendly_reply_is_never_treated_as_no(script_client):
+    from closer.brain import FakeBrain, ScriptDecision
+
+    class MisreadingBrain(FakeBrain):
+        calls = 0
+
+        def decide_script(self, client, lead, step_context, next_question, templates, feedback=""):
+            MisreadingBrain.calls += 1
+            if not feedback:  # first answer: wrongly reads "ok thanks ... interesting" as a polite no
+                return ScriptDecision(intent="no", reply="", needs_human=False, human_reason="")
+            return ScriptDecision(intent="other", reply="Glad you liked it! Want me to hold one of the 10 spots for you?",
+                                  needs_human=False, human_reason="")
+
+    li = ChatLinkedIn()
+    engine = Engine(brain=MisreadingBrain(), linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    li.say("okay thanks i see video is interesting okay")
+    engine.check_test_replies(lead_id)
+    assert li.sent[-1][2] == "Glad you liked it! Want me to hold one of the 10 spots for you?"
+    assert "All the best" not in " ".join(x[2] for x in li.sent)
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).status != "lost"
+
+
+def test_reopen_after_a_wrong_no(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True, chat_id="chat-ACoT", script_step="C")
+    with session_scope() as s:
+        lead = s.get(Lead, lead_id)
+        s.add(Message(lead_id=lead_id, client_id=lead.client_id, direction="in", kind="inbound",
+                      text="great video, thanks"))
+        lead.status, lead.last_inbound_at = "lost", utcnow()  # closed by mistake
+    assert engine.reopen_lead(lead_id).startswith("reopened - AI:")
+    with session_scope() as s:
+        assert s.get(Lead, lead_id).status != "lost"
+    assert engine.reopen_lead(lead_id).startswith("lead is")  # only closed leads can be reopened

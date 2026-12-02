@@ -89,6 +89,8 @@ def main(argv=None):
     sn.add_argument("--count", type=int, default=25, help="max requests + DMs in this run (caps still apply)")
     sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
                    ).add_argument("lead_id", type=int)
+    sub.add_parser("reopen", help="undo a wrong 'no': the conversation continues, the AI answers their last message"
+                   ).add_argument("lead_id", type=int)
     tv = sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now")
     tv.add_argument("lead_id", type=int)
     tv.add_argument("--text", default="", help="your own short message to send with the video")
@@ -227,6 +229,8 @@ def main(argv=None):
         result = Engine().send_test_alert(args.lead_id)
         print(result)
         return 0 if result.startswith("sent") else 1
+    elif args.cmd == "reopen":
+        print(Engine().reopen_lead(args.lead_id))
     elif args.cmd == "test-video":
         result = Engine().send_test_video(args.lead_id, text=args.text, video_only=args.video_only)
         print(result)
