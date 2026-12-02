@@ -27,7 +27,7 @@ class ChatLinkedIn(FakeLinkedIn):
 
 @pytest.fixture
 def script_client(client_id, tmp_path):
-    video = tmp_path / "AI_Closer_Demo_v1.mp4"
+    video = tmp_path / "AI_Closer_Demo_v2.mp4"
     video.write_bytes(b"\x00\x00\x00\x18ftypmp42 fake video")
     with session_scope() as s:
         c = s.get(Client, client_id)
@@ -75,7 +75,7 @@ def test_whole_script_with_a_test_lead(script_client):
     # Yes to the video -> C with the file attached
     li.say("sure, send it")
     assert engine.check_test_replies(lead_id)[-1].startswith("AI answered (wants_video): Here it is.")
-    assert li.files == ["AI_Closer_Demo_v1.mp4"]
+    assert li.files == ["AI_Closer_Demo_v2.mp4"]
     assert "video-sent" in tags() and "answered" in tags()
 
     # No answer after the video -> D once
@@ -212,18 +212,18 @@ def test_daily_report_numbers(script_client, capsys):
 def test_demo_video_shipped_with_the_code_is_found(script_client):
     with session_scope() as s:
         c = s.get(Client, script_client)
-        c.demo_video_url = "media/AI_Closer_Demo_v1.mp4"
+        c.demo_video_url = "media/AI_Closer_Demo_v2.mp4"
         files = Engine(linkedin=FakeLinkedIn(), crm_factory=FakeCRM)._demo_video(c)
     name, data, mime = files[0]
-    assert name == "AI_Closer_Demo_v1.mp4" and mime == "video/mp4" and 0 < len(data) < 20 * 1024 * 1024
+    assert name == "AI_Closer_Demo_v2.mp4" and mime == "video/mp4" and 0 < len(data) < 20 * 1024 * 1024
 
 
 def test_send_test_video_right_away(script_client):
     li = FakeLinkedIn()
     engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
     lead_id = new_lead(script_client, is_test=True, is_connected=True)
-    assert engine.send_test_video(lead_id).startswith("sent (message + video AI_Closer_Demo_v1.mp4): Here it is.")
-    assert li.files == ["AI_Closer_Demo_v1.mp4"] and "video-sent" in tags()
+    assert engine.send_test_video(lead_id).startswith("sent (message + video AI_Closer_Demo_v2.mp4): Here it is.")
+    assert li.files == ["AI_Closer_Demo_v2.mp4"] and "video-sent" in tags()
     with session_scope() as s:
         assert s.get(Lead, lead_id).script_step == "C"
     assert engine.script_next_now(lead_id).startswith("sent step D")  # D can be shown right after
@@ -243,17 +243,17 @@ def test_video_falls_back_to_a_link_when_every_attachment_format_is_refused(scri
     li = RefusingLinkedIn()
     engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
     with session_scope() as s:
-        s.get(Client, script_client).demo_video_url = "media/AI_Closer_Demo_v1.mp4"
+        s.get(Client, script_client).demo_video_url = "media/AI_Closer_Demo_v2.mp4"
     lead_id = new_lead(script_client, is_test=True, is_connected=True, chat_id="chat-T")
     result = engine.send_test_video(lead_id)
     assert result.startswith("sent (message + video as a link")
-    assert li.sent[-1][2].endswith("\nhttps://closer.example.com/media/AI_Closer_Demo_v1.mp4")
+    assert li.sent[-1][2].endswith("\nhttps://closer.example.com/media/AI_Closer_Demo_v2.mp4")
 
 
 def test_media_folder_is_served(script_client):
     from fastapi.testclient import TestClient
     from closer.api import app
-    r = TestClient(app).get("/media/AI_Closer_Demo_v1.mp4")
+    r = TestClient(app).get("/media/AI_Closer_Demo_v2.mp4")
     assert r.status_code == 200 and r.headers["content-type"] == "video/mp4"
 
 
@@ -342,7 +342,7 @@ def test_video_with_first_dm_option(script_client):
     lead_id = new_lead(script_client, status="invited", is_connected=True)  # accepted a request without a note
     assert engine.send_outreach(script_client, pace=False) == 1
     assert li.sent[-1][2].startswith("Thanks for connecting, Muhammad.")
-    assert li.files == ["AI_Closer_Demo_v1.mp4"] and "video-sent" in tags()
+    assert li.files == ["AI_Closer_Demo_v2.mp4"] and "video-sent" in tags()
     with session_scope() as s:
         assert s.get(Lead, lead_id).script_step == "C"  # continues from 'after the video'
     li.say("Interesting, does it work for coaches too?")
@@ -350,7 +350,7 @@ def test_video_with_first_dm_option(script_client):
                                                     text="Interesting, does it work for coaches too?", message_id="q1"))
     assert engine.respond_to_lead(lid, mid, delay=False) == "replied:question"
     assert "want me to hold one of the 10 spots for you?" in li.sent[-1][2].lower()
-    assert li.files == ["AI_Closer_Demo_v1.mp4"]  # the video is not sent twice
+    assert li.files == ["AI_Closer_Demo_v2.mp4"]  # the video is not sent twice
 
 
 def test_video_option_is_off_by_default(script_client):
@@ -392,7 +392,7 @@ def test_client_message_order_texts(script_client):
     li.say("sure, send it")
     out = engine.check_test_replies(lead_id)[-1]
     assert "For your AI cohort, it would find people" in out and "alongside your referrals" in out
-    assert li.files == ["AI_Closer_Demo_v1.mp4"]
+    assert li.files == ["AI_Closer_Demo_v2.mp4"]
 
 
 def test_client_warmup_days_zero_gives_the_full_limit_now(script_client):

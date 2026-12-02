@@ -939,7 +939,7 @@ class Engine:
                 data, mime = r.content, mime or r.headers.get("content-type", "").split(";")[0]
             else:
                 path = Path(src).expanduser()
-                if not path.is_absolute():  # e.g. media/AI_Closer_Demo_v1.mp4, shipped with the code
+                if not path.is_absolute():  # e.g. media/AI_Closer_Demo_v2.mp4, shipped with the code
                     path = PROJECT_ROOT / path
                 try:
                     with open(path, "rb") as f:
