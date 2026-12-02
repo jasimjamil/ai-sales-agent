@@ -541,3 +541,23 @@ def test_asking_for_the_owners_email_hands_over_like_yes(script_client, monkeypa
     li.say("okay alright Alin, can u send me u email")
     engine.check_test_replies(lead_id)
     assert len(li.sent) == before and "YES from Muhammad J. - close now" in alerts_sent
+
+
+def test_email_conversations_digest(script_client, monkeypatch, capsys):
+    from closer.config import get_settings
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    li.say("Mostly referrals")
+    engine.check_test_replies(lead_id)
+    new_lead(script_client, provider_id="ACoSilent")  # never contacted: not in the digest
+    text, n = engine.conversations_digest(script_client)
+    assert n == 1 and "Muhammad J. - Replied (test)" in text and "Muhammad: Mostly referrals" in text
+    assert "You (AI): Referrals are great. The catch is" in text
+    emails = []
+    monkeypatch.setattr(alerts, "send_email", lambda to, subject, body: emails.append((to, subject)) or True)
+    monkeypatch.setattr(get_settings(), "alert_email", "Owner@example.com")
+    assert cli.main(["email-conversations", str(script_client)]) == 0
+    assert emails == [(["Owner@example.com"], "AI Closer - 1 LinkedIn conversation(s)")]  # same address only once
+    assert "Emailed to" in capsys.readouterr().out

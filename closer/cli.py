@@ -89,6 +89,11 @@ def main(argv=None):
     sn.add_argument("--count", type=int, default=25, help="max requests + DMs in this run (caps still apply)")
     sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
                    ).add_argument("lead_id", type=int)
+    ec = sub.add_parser("email-conversations", help="email all LinkedIn conversations so far to the owner")
+    ec.add_argument("client_id", type=int)
+    ec.add_argument("--days", type=int, default=0, help="only conversations active in the last N days")
+    ec.add_argument("--all", action="store_true", help="also people who did not reply yet")
+    ec.add_argument("--print-only", action="store_true", help="show it here, don't email")
     sm = sub.add_parser("send-message", help="send your own text to a lead on LinkedIn, exactly as written")
     sm.add_argument("lead_id", type=int)
     sm.add_argument("--text", required=True, help="the message, in quotes")
@@ -234,6 +239,25 @@ def main(argv=None):
         result = Engine().send_test_alert(args.lead_id)
         print(result)
         return 0 if result.startswith("sent") else 1
+    elif args.cmd == "email-conversations":
+        from . import alerts
+
+        text, n = Engine().conversations_digest(args.client_id, days=args.days or None, everyone=args.all)
+        print(text)
+        if args.print_only:
+            return 0
+        with session_scope() as s:
+            c = s.get(Client, args.client_id)
+            to = []
+            for e in (get_settings().alert_email, c.email if c else ""):  # ALERT_EMAIL first, each address once
+                if e and e.strip() and e.strip().lower() not in [x.lower() for x in to]:
+                    to.append(e.strip())
+        if not to:
+            print("\nNot emailed: set ALERT_EMAIL in .env (and python -m closer.cli set 1 email=...).")
+            return 1
+        ok = all([alerts.send_email([addr], f"AI Closer - {n} LinkedIn conversation(s)", text) for addr in to])
+        print(f"\n{'Emailed to ' + ', '.join(to) if ok else 'NOT emailed - check RESEND_API_KEY and REPORT_FROM_EMAIL in .env'}")
+        return 0 if ok else 1
     elif args.cmd == "send-message":
         result = Engine().send_own_message(args.lead_id, args.text)
         print(result)

@@ -1271,6 +1271,41 @@ class Engine:
             how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
             return f"sent (message + {how}): {text}"
 
+    def conversations_digest(self, client_id: int, days: int | None = None, everyone: bool = False) -> tuple[str, int]:
+        """All LinkedIn conversations as plain text (newest activity first): people who replied, or with
+        everyone=True also those who only got our messages. Returns (text, number of conversations)."""
+        with session_scope() as session:
+            client = session.get(Client, client_id)
+            if not client:
+                return "client not found", 0
+            q = select(Lead).where(Lead.client_id == client_id)
+            q = q.where(Lead.last_inbound_at.is_not(None)) if not everyone else \
+                q.where(Lead.last_outbound_at.is_not(None))
+            if days:
+                since = utcnow() - timedelta(days=days)
+                q = q.where(func.coalesce(Lead.last_inbound_at, Lead.last_outbound_at) >= since)
+            leads = session.execute(q.order_by(func.coalesce(Lead.last_inbound_at, Lead.last_outbound_at).desc())
+                                    ).scalars().all()
+            label = {"won": "WON", "interested": "INTERESTED (said yes - close them)", "replied": "Replied",
+                     "contacted": "Contacted", "invited": "Invited", "lost": "Said no", "opted_out": "Asked to stop"}
+            parts = []
+            for lead in leads:
+                lines = [m for m in lead.messages if m.direction in ("in", "out") and (m.text or m.kind == "video")]
+                if not lines:
+                    continue
+                first = lead.name.split()[0] if lead.name else "Them"
+                convo = "\n".join(
+                    f"  {first if m.direction == 'in' else 'You (AI)'}: "
+                    f"{m.text or ''}{' [+ demo video]' if m.kind == 'video' else ''}".rstrip() for m in lines)
+                flags = ", ".join(x for x in ("needs you" if lead.needs_human else "", "test" if lead.is_test else "")
+                                  if x)
+                parts.append(f"{lead.name} - {label.get(lead.status, lead.status)}{f' ({flags})' if flags else ''}\n"
+                             f"  {lead.headline or ''}\n  {lead.profile_url or ''}\n{convo}")
+            head = (f"AI Closer - {client.name}: {len(parts)} LinkedIn conversation(s)"
+                    f"{f' from the last {days} days' if days else ' so far'}\n"
+                    "(Newest first. 'You (AI)' = sent by the AI from your LinkedIn.)\n")
+            return head + "\n\n" + ("\n\n".join(parts) if parts else "No conversations yet."), len(parts)
+
     def send_own_message(self, lead_id: int, text: str) -> str:
         """The owner's own words, sent exactly as written to the lead on LinkedIn (from the client's account).
         The AI stays on for this lead and treats the message as part of the conversation."""
