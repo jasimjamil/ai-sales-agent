@@ -239,3 +239,15 @@ def test_linkedin_status_recovers_without_webhook(client_id, capsys):
     with session_scope() as s:
         c = s.get(Client, client_id)
         assert c.linkedin_status == "ok" and not c.last_error.startswith("LinkedIn disconnected")
+
+
+def test_resend_refusal_reason_is_logged(monkeypatch, caplog):
+    import httpx
+    from closer import alerts
+    from closer.config import get_settings
+    monkeypatch.setattr(get_settings(), "resend_api_key", "re_x")
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(
+        403, json={"message": "You can only send testing emails to your own email address (me@x.com)."},
+        request=httpx.Request("POST", "https://api.resend.com/emails")))
+    assert alerts.send_email(["alin@example.com"], "s", "t") is False
+    assert "only send testing emails to your own email address" in caplog.text

@@ -43,13 +43,20 @@ def send_email(to: list[str], subject: str, text: str) -> bool:
         log.warning("[ALERT not emailed - RESEND_API_KEY missing] to=%s | %s | %s", to, subject, text)
         return False
     try:
-        httpx.post("https://api.resend.com/emails", timeout=30,
-                   headers={"Authorization": f"Bearer {s.resend_api_key}"},
-                   json={"from": s.report_from_email, "to": to, "subject": subject, "text": text}).raise_for_status()
-        return True
+        r = httpx.post("https://api.resend.com/emails", timeout=30,
+                       headers={"Authorization": f"Bearer {s.resend_api_key}"},
+                       json={"from": s.report_from_email, "to": to, "subject": subject, "text": text})
     except httpx.HTTPError as e:
         log.warning("Alert email failed: %s", e)
         return False
+    if r.status_code >= 400:
+        try:
+            reason = r.json().get("message") or r.text
+        except ValueError:
+            reason = r.text
+        log.warning("Email to %s refused by Resend (%s): %s", ", ".join(to), r.status_code, reason[:300])
+        return False
+    return True
 
 
 def send_whatsapp(text: str) -> bool:
