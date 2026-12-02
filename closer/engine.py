@@ -1271,6 +1271,56 @@ class Engine:
             how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
             return f"sent (message + {how}): {text}"
 
+    def preview_reply(self, lead_id: int) -> str:
+        """What the AI would answer this lead right now (their newest LinkedIn messages included). Nothing is sent
+        or saved. The real answer is written again when it is sent, so the words can differ slightly."""
+        from types import SimpleNamespace
+
+        with session_scope() as session:
+            lead = session.get(Lead, lead_id)
+            if not lead:
+                return "lead not found"
+            client = lead.client
+            if not script.is_script(client):
+                return "preview is available for the script flow only"
+            msgs = [SimpleNamespace(direction=m.direction, text=m.text) for m in lead.messages]
+            known = {m.external_id for m in lead.messages if m.external_id}
+            if lead.chat_id:
+                try:
+                    chat = self.li.chat_messages(client.unipile_account_id, lead.chat_id)
+                except LinkedInError as e:
+                    return f"could not read the chat: {e}"
+                for m in reversed(chat):  # their newest messages that are not saved yet
+                    sent_at = _parse_time(m.get("timestamp"))
+                    if (m["is_sender"] or m["is_event"] or not m["text"].strip() or m["id"] in known
+                            or (lead.first_contact_at and sent_at and sent_at < lead.first_contact_at)):
+                        continue
+                    msgs.append(SimpleNamespace(direction="in", text=m["text"]))
+            view = SimpleNamespace(name=lead.name, headline=lead.headline, about=lead.about, angle=lead.angle,
+                                   messages=msgs)
+            last_in = next((m.text for m in reversed(msgs) if m.direction == "in" and m.text), "")
+            if not last_in:
+                return "they have not written anything yet"
+            tpl = {k: script.prefill(v, view) for k, v in script.templates(client).items()}
+            people = script.audience(view)[0]
+            context, question = (x.format(people=people)
+                                 for x in script.STEP_CONTEXT.get(lead.script_step or "", script.STEP_CONTEXT[""]))
+            try:
+                d = self.brain.decide_script(client, view, context, question, tpl)
+            except BrainError as e:
+                return f"AI error: {e}"
+            what = {"yes": "STOPS and alerts the owner (YES) - no message",
+                    "no": "sends the goodbye line and stops for good",
+                    "asked_if_ai": "hands the conversation to the owner - no message",
+                    "wants_video": "sends this text WITH the demo video"}.get(d.intent, "sends this message")
+            if d.intent == "no" and not _DECLINE_RE.search(last_in):
+                what = "would hand it to the owner (the AI read 'no' but they did not decline)"
+            reply = d.reply if d.intent not in ("yes", "asked_if_ai") else ""
+            if d.intent == "no":
+                reply = script.fill_name(script.templates(client).get("no", ""), view)
+            return (f"Their last message: {last_in}\nAI understands: {d.intent}{' (needs the owner)' if d.needs_human else ''}"
+                    f"\nAgent: {what}" + (f"\n\nMessage:\n{reply}" if reply else ""))
+
     def reopen_lead(self, lead_id: int) -> str:
         """Undo a wrong 'no' / closed status: the conversation continues and the AI answers their last message."""
         with session_scope() as session:

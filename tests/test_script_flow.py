@@ -497,3 +497,18 @@ def test_reopen_after_a_wrong_no(script_client):
     with session_scope() as s:
         assert s.get(Lead, lead_id).status != "lost"
     assert engine.reopen_lead(lead_id).startswith("lead is")  # only closed leads can be reopened
+
+
+def test_preview_reply_sends_and_saves_nothing(script_client):
+    li = ChatLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    engine.contact_test_lead(lead_id)
+    sent_before = len(li.sent)
+    li.say("Mostly referrals")
+    out = engine.preview_reply(lead_id)
+    assert "Their last message: Mostly referrals" in out and "AI understands: answered" in out
+    assert "Message:\nReferrals are great. The catch is" in out
+    assert len(li.sent) == sent_before  # nothing sent
+    with session_scope() as s:
+        assert [m.direction for m in s.get(Lead, lead_id).messages] == ["out"]  # nothing saved

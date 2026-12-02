@@ -35,7 +35,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
                                          # linkedin-test, linkedin-link, linkedin-sync, linkedin-check, run <job>, stats,
                                          # buyer-list, guarantee, preview, status, add-test-lead,
                                          # test-send, test-reply, test-next, test-reset, daily-report,
-                                         # update-client, send-now, fill-leads, waiting, withdraw-invites, reopen, client-report, unipile-webhook, rotate-db-password
+                                         # update-client, send-now, fill-leads, waiting, withdraw-invites, reopen, preview-reply, client-report, unipile-webhook, rotate-db-password
 ```
 
 ## Safety switches (.env)
@@ -44,7 +44,7 @@ python -m closer.cli --help              # add-client, set, show, activate, ghl-
 - Never commit `.env` or real tokens.
 
 ## Current status (keep this section up to date)
-- ✅ Claude brain, engine, safety, scheduler, CLI, 146 tests, demo.
+- ✅ Claude brain, engine, safety, scheduler, CLI, 147 tests, demo.
 - ✅ **Two conversation flows** (`Client.flow`): `sales` (AI sells freely up to the checkout link) and `script`
   (the client's fixed script in `closer/script.py`, DCL's Dec 2026 message order: note -> A -> B -> C video -> D;
   code fills {Name} + students/clients + course creators/coaches by audience, Claude fills topic/program/what
