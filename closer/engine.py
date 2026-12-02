@@ -675,7 +675,8 @@ class Engine:
             for lead in accepted + new_leads:
                 if max_sends is not None and sent >= max_sends:
                     break
-                if lead.status == NEW and client.target_locations and self.outside_targets(client, lead.location):
+                if (lead.status == NEW and not lead.is_test and client.target_locations
+                        and self.outside_targets(client, lead.location)):
                     lead.status = DISQUALIFIED
                     lead.score_reason = f"outside target locations ({lead.location}); {lead.score_reason or ''}"
                     continue
@@ -1522,8 +1523,8 @@ class Engine:
             crm = self.crm_factory(client)
             out, done = [], 0
             for lead in leads:
-                if not self.outside_targets(client, lead.location):
-                    continue
+                if lead.is_test or not self.outside_targets(client, lead.location):
+                    continue  # test profiles added by the owner are never withdrawn
                 req = by_user.get(lead.provider_id) or by_public.get((lead.public_identifier or "").lower())
                 if not req:
                     continue  # already accepted / withdrawn / expired

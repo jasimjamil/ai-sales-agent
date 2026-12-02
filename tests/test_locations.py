@@ -142,3 +142,17 @@ def test_waiting_lists_leads_with_location_check(us_uk_client, capsys):
     assert cli.main(["waiting", str(us_uk_client)]) == 0
     out = capsys.readouterr().out
     assert "[OK ]" in out and "Leeds" in out and "[OUT]" in out and "skipped automatically" in out
+
+
+def test_owner_test_leads_ignore_the_country_filter(us_uk_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    with session_scope() as s:
+        x = Lead(client_id=us_uk_client, provider_id="ACoTEST", name="Test Friend", location="Lahore, Pakistan",
+                 status="new", score=10, is_test=True)
+        s.add(x)
+        s.flush()
+        test_id = x.id
+    assert engine.send_outreach(us_uk_client, pace=False) == 1
+    with session_scope() as s:
+        assert s.get(Lead, test_id).status == "invited"
