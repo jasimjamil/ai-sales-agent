@@ -89,8 +89,9 @@ def main(argv=None):
     sn.add_argument("--count", type=int, default=25, help="max requests + DMs in this run (caps still apply)")
     sub.add_parser("test-alert", help="send the YES alert (email/WhatsApp) for a test lead now"
                    ).add_argument("lead_id", type=int)
-    sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now"
-                   ).add_argument("lead_id", type=int)
+    tv = sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now")
+    tv.add_argument("lead_id", type=int)
+    tv.add_argument("--text", default="", help="your own short message to send with the video")
     sub.add_parser("test-next", help="script flow: send the next timed step (A or D) to a test lead now"
                    ).add_argument("lead_id", type=int)
     dr = sub.add_parser("daily-report", help="today's numbers (script flow); --send emails it")
@@ -226,7 +227,7 @@ def main(argv=None):
         print(result)
         return 0 if result.startswith("sent") else 1
     elif args.cmd == "test-video":
-        result = Engine().send_test_video(args.lead_id)
+        result = Engine().send_test_video(args.lead_id, text=args.text)
         print(result)
         return 0 if result.startswith("sent") else 1
     elif args.cmd == "test-next":

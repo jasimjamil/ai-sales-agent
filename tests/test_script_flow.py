@@ -435,3 +435,17 @@ def test_reply_email_not_sent_twice_to_the_same_address(monkeypatch):
     monkeypatch.setattr(get_settings(), "alert_email", "Owner@Example.com")
     alerts.notify("k-1", "s", "t", client_email="owner@example.com", every_hours=0)
     assert emails == [["Owner@Example.com"]]
+
+
+def test_test_video_with_own_short_text(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    own = "Canada, nice! Here's a quick 50-sec video of how it works. Curious what you think?"
+    assert engine.send_test_video(lead_id, text=own).startswith("sent (message + video AI_Closer_Demo_v2.mp4): Canada")
+    assert li.sent[-1][2] == own and li.files == ["AI_Closer_Demo_v2.mp4"]
+    li2 = FakeLinkedIn()
+    engine2 = Engine(linkedin=li2, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead2 = new_lead(script_client, provider_id="ACoT2", is_test=True, is_connected=True)
+    engine2.send_test_video(lead2)
+    assert "{" not in li2.sent[-1][2]  # never sends unfilled placeholders

@@ -1219,14 +1219,17 @@ class Engine:
             stats["followups"] += 1
             session.commit()
 
-    def send_test_video(self, lead_id: int) -> str:
-        """Demo helper: send step C (the 'Here it is' text + the demo video) to a test lead right now."""
+    def send_test_video(self, lead_id: int, text: str = "") -> str:
+        """Demo helper: send the demo video to a test lead right now, with step C's text or the owner's own
+        short text (`text`)."""
         with session_scope() as session:
             lead = session.get(Lead, lead_id)
             if not lead or not lead.is_test:
                 return "not a test lead"
             client = lead.client
-            text = script.templates(client)["C"]
+            text = (text or "").strip() or script.prefill(script.templates(client)["C"], lead)
+            if "{" in text:  # step C still has AI placeholders ({program}...): use a short neutral version
+                text = "Here it is, a 50-sec video of how it works. Curious what you think?"
             try:
                 files = self._demo_video(client)
                 text = self._send_video(client, lead, text, files)
