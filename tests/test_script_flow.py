@@ -449,3 +449,11 @@ def test_test_video_with_own_short_text(script_client):
     lead2 = new_lead(script_client, provider_id="ACoT2", is_test=True, is_connected=True)
     engine2.send_test_video(lead2)
     assert "{" not in li2.sent[-1][2]  # never sends unfilled placeholders
+
+
+def test_test_video_only(script_client):
+    li = FakeLinkedIn()
+    engine = Engine(linkedin=li, crm_factory=FakeCRM, sleep=lambda _: None)
+    lead_id = new_lead(script_client, is_test=True, is_connected=True)
+    assert engine.send_test_video(lead_id, video_only=True) == "sent (video only, AI_Closer_Demo_v2.mp4)"
+    assert li.sent[-1][2] == "" and li.files == ["AI_Closer_Demo_v2.mp4"]

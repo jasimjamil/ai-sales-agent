@@ -92,6 +92,7 @@ def main(argv=None):
     tv = sub.add_parser("test-video", help="send the demo video message (script step C) to a test lead now")
     tv.add_argument("lead_id", type=int)
     tv.add_argument("--text", default="", help="your own short message to send with the video")
+    tv.add_argument("--video-only", action="store_true", help="send only the video (the message already went)")
     sub.add_parser("test-next", help="script flow: send the next timed step (A or D) to a test lead now"
                    ).add_argument("lead_id", type=int)
     dr = sub.add_parser("daily-report", help="today's numbers (script flow); --send emails it")
@@ -227,7 +228,7 @@ def main(argv=None):
         print(result)
         return 0 if result.startswith("sent") else 1
     elif args.cmd == "test-video":
-        result = Engine().send_test_video(args.lead_id, text=args.text)
+        result = Engine().send_test_video(args.lead_id, text=args.text, video_only=args.video_only)
         print(result)
         return 0 if result.startswith("sent") else 1
     elif args.cmd == "test-next":

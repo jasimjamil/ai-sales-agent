@@ -1022,7 +1022,7 @@ class Engine:
             if not link:
                 raise
             log.warning("Video attachment refused for lead %s (%s) - sending a link instead", lead.id, e)
-            text = f"{text}\n{link}"
+            text = f"{text}\n{link}".strip()
             self._send_chat(client, lead, text)
             return text
 
@@ -1219,15 +1219,15 @@ class Engine:
             stats["followups"] += 1
             session.commit()
 
-    def send_test_video(self, lead_id: int, text: str = "") -> str:
-        """Demo helper: send the demo video to a test lead right now, with step C's text or the owner's own
-        short text (`text`)."""
+    def send_test_video(self, lead_id: int, text: str = "", video_only: bool = False) -> str:
+        """Demo helper: send the demo video to a test lead right now, with step C's text, the owner's own
+        short text (`text`), or nothing but the video (`video_only`, when the message already went)."""
         with session_scope() as session:
             lead = session.get(Lead, lead_id)
             if not lead or not lead.is_test:
                 return "not a test lead"
             client = lead.client
-            text = (text or "").strip() or script.prefill(script.templates(client)["C"], lead)
+            text = "" if video_only else (text or "").strip() or script.prefill(script.templates(client)["C"], lead)
             if "{" in text:  # step C still has AI placeholders ({program}...): use a short neutral version
                 text = "Here it is, a 50-sec video of how it works. Curious what you think?"
             try:
@@ -1245,7 +1245,10 @@ class Engine:
             self._set_status(session, lead, CONTACTED, crm)
             safe(crm.ensure_contact, lead)
             safe(crm.add_tags, lead, [script.TAGS["video"]])
-            safe(crm.add_note, lead, f"TEST - AI sent the demo video ({files[0][0]}):\n{text}")
+            safe(crm.add_note, lead, f"TEST - AI sent the demo video ({files[0][0]}):\n{text or '(video only)'}")
+            if video_only:
+                return ("sent (video as a link - LinkedIn refused the file): " + text) if text else \
+                    f"sent (video only, {files[0][0]})"
             how = "video as a link (attachment refused)" if "\n" in text else f"video {files[0][0]}"
             return f"sent (message + {how}): {text}"
 
